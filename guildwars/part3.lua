@@ -2,13 +2,32 @@
 --  ASTRO HUB · Teil 3/3 · Logik: ESP, Aimbot, FPS/Status, Beenden
 -- ============================================================================
 
-local T = Astro.T
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+local lp = Players.LocalPlayer
+
 local State = Astro.State
 local espGui = Astro.espGui
 local create = Astro.create
 local corner = Astro.corner
-local stroke = Astro.stroke
 local label = Astro.label
+
+local ACCENT = Color3.fromRGB(92, 200, 255)
+local GOOD = Color3.fromRGB(84, 230, 160)
+local BAD = Color3.fromRGB(255, 96, 116)
+local ENEMY = Color3.fromRGB(255, 92, 116)
+local ALLY = Color3.fromRGB(92, 200, 255)
+local LINE = Color3.fromRGB(46, 54, 82)
+
+local function stroke(parent, color, thickness, transparency)
+	return create("UIStroke", {
+		Color = color or LINE,
+		Thickness = thickness or 1,
+		Transparency = transparency or 0.2,
+	}, parent)
+end
 
 local lastError = nil
 
@@ -82,7 +101,7 @@ for index = 1, 36 do
 	local dot = create("Frame", {
 		Size = UDim2.fromOffset(4, 4),
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		BackgroundColor3 = T.accent,
+		BackgroundColor3 = ACCENT,
 		BackgroundTransparency = 0.25,
 		BorderSizePixel = 0,
 	}, fovFrame)
@@ -228,17 +247,15 @@ local function newEspObjects()
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		Visible = false,
-		ZIndex = 3,
 	}, espGui)
 	corner(objects.box, 2)
-	objects.boxStroke = stroke(objects.box, T.enemy, 1.5, 0.05)
+	objects.boxStroke = stroke(objects.box, ENEMY, 1.5, 0.05)
 	objects.fill = create("Frame", {
 		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = T.enemy,
+		BackgroundColor3 = ENEMY,
 		BackgroundTransparency = 0.9,
 		BorderSizePixel = 0,
 		Visible = false,
-		ZIndex = 2,
 	}, espGui)
 	corner(objects.fill, 2)
 	objects.healthBg = create("Frame", {
@@ -246,14 +263,13 @@ local function newEspObjects()
 		BackgroundTransparency = 0.2,
 		BorderSizePixel = 0,
 		Visible = false,
-		ZIndex = 3,
 	}, espGui)
 	corner(objects.healthBg, 2)
 	objects.healthFill = create("Frame", {
 		Size = UDim2.new(1, 0, 1, 0),
 		Position = UDim2.new(0, 0, 1, 0),
 		AnchorPoint = Vector2.new(0, 1),
-		BackgroundColor3 = T.good,
+		BackgroundColor3 = GOOD,
 		BorderSizePixel = 0,
 	}, objects.healthBg)
 	corner(objects.healthFill, 2)
@@ -266,15 +282,13 @@ local function newEspObjects()
 		TextStrokeTransparency = 0.35,
 		TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
 		Visible = false,
-		ZIndex = 4,
 	})
 	objects.tracer = create("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		BackgroundColor3 = T.enemy,
+		BackgroundColor3 = ENEMY,
 		BackgroundTransparency = 0.35,
 		BorderSizePixel = 0,
 		Visible = false,
-		ZIndex = 2,
 	}, espGui)
 	objects.highlight = nil
 	return objects
@@ -306,14 +320,14 @@ end
 local function updatePlayerEsp(player, cam, viewport)
 	local objects = espCache[player]
 	local box = nil
-	local color = T.enemy
+	local color = ENEMY
 	local isEnemy = true
 	local char = player.Character
 
 	if player ~= lp and char then
 		isEnemy = not isTeammate(player)
 		if not isEnemy then
-			color = T.ally
+			color = ALLY
 		end
 		local allowed = isEnemy or not State.espTeam
 		local found, hum, root, head = characterInfo(player)
@@ -401,7 +415,7 @@ local function updatePlayerEsp(player, cam, viewport)
 	objects.healthBg.Size = UDim2.fromOffset(3, box.h)
 	objects.healthBg.Visible = State.espHealth
 	objects.healthFill.Size = UDim2.new(1, 0, pct, 0)
-	objects.healthFill.BackgroundColor3 = T.bad:Lerp(T.good, pct)
+	objects.healthFill.BackgroundColor3 = BAD:Lerp(GOOD, pct)
 
 	-- Name + Distanz
 	objects.name.Position = UDim2.fromOffset(box.midX - 90, box.y - 19)
@@ -486,15 +500,13 @@ task.spawn(function()
 			fps = math.floor((frameCount - lastFrames) / elapsed + 0.5)
 			lastAt = now
 			lastFrames = frameCount
-			pcall(function()
-				fpsLabel.Text = tostring(fps) .. " FPS"
-				fpsDot.BackgroundColor3 = if fps >= 45 then T.good elseif fps >= 25 then T.warn else T.bad
-			end)
+			Astro.setFps(fps)
 		end
 		local parts = {
 			"Ziele: " .. tostring(visibleEnemies),
 			"Aimbot: " .. (if State.aimOn then "AN" else "AUS"),
 			"ESP: " .. (if State.espOn then "AN" else "AUS"),
+			"FPS: " .. tostring(fps),
 		}
 		if lastTarget then
 			table.insert(parts, "Ziel: " .. lastTarget.Name)
@@ -525,10 +537,15 @@ local function unload()
 		espCache[player] = nil
 	end
 	pcall(function()
-		espGui:Destroy()
+		if Astro.window then
+			Astro.window:Destroy()
+		end
 	end)
 	pcall(function()
-		uiGui:Destroy()
+		Astro.espGui:Destroy()
+	end)
+	pcall(function()
+		Astro.overlayGui:Destroy()
 	end)
 end
 
