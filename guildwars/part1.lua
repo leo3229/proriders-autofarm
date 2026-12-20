@@ -1,11 +1,13 @@
--- GUILD WARS · Aimbot & ESP (v1) · eigene UI, kein WindUI / Rayfield
--- Place 85144937817055 · Silent Aim folgt nach den Dumper-Daten
+-- ============================================================================
+--  ASTRO HUB · v2.0 · GUILD WARS
+--  Teil 1/3 · Design-System, Fenster, Toggle, FPS, Navigation (responsiv)
+-- ============================================================================
 
 -- Alte Instanz sauber entfernen, falls das Skript schon einmal lief
 if type(getgenv) == "function" then
-	local previous = getgenv().GuildWarsUnload
-	if type(previous) == "function" then
-		pcall(previous)
+	local old = getgenv().AstroHubUnload
+	if type(old) == "function" then
+		pcall(old)
 	end
 end
 
@@ -16,27 +18,44 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 local lp = Players.LocalPlayer
 
-local ACCENT = Color3.fromRGB(96, 200, 255)
-local BG = Color3.fromRGB(13, 15, 22)
-local CARD = Color3.fromRGB(22, 25, 36)
-local TEXT = Color3.fromRGB(236, 240, 248)
-local MUTED = Color3.fromRGB(140, 150, 170)
-local ENEMY_COLOR = Color3.fromRGB(255, 92, 108)
-local ALLY_COLOR = Color3.fromRGB(96, 200, 255)
-local SWITCH_OFF = Color3.fromRGB(50, 56, 76)
+-- Eigenes Toggle-Bild hier eintragen: "rbxassetid://1234567890" oder "https://…"
+-- Leer lassen = eingebautes Astro-Symbol.
+local CONFIG = {
+	ToggleImage = "",
+	ToggleSize = 56,
+	Version = "2.0",
+}
+
+local T = {
+	bg = Color3.fromRGB(9, 11, 19),
+	panel = Color3.fromRGB(15, 18, 30),
+	card = Color3.fromRGB(21, 25, 41),
+	cardHi = Color3.fromRGB(31, 37, 60),
+	line = Color3.fromRGB(46, 54, 82),
+	text = Color3.fromRGB(237, 242, 252),
+	muted = Color3.fromRGB(140, 150, 174),
+	accent = Color3.fromRGB(92, 200, 255),
+	accent2 = Color3.fromRGB(139, 124, 255),
+	good = Color3.fromRGB(84, 230, 160),
+	warn = Color3.fromRGB(255, 196, 92),
+	bad = Color3.fromRGB(255, 96, 116),
+	enemy = Color3.fromRGB(255, 92, 116),
+	ally = Color3.fromRGB(92, 200, 255),
+	off = Color3.fromRGB(52, 60, 86),
+}
 
 local DEFAULTS = {
 	aimOn = true,
 	aimHold = false,
+	aimCircle = true,
 	aimFov = 150,
 	aimSmooth = 0.35,
 	aimRange = 600,
 	aimPart = "Kopf",
-	aimTeam = true,
+	aimTeam = false,
 	aimWall = false,
-	aimCircle = true,
 	espOn = true,
-	espTeam = true,
+	espTeam = false,
 	espBox = true,
 	espHealth = true,
 	espName = true,
@@ -50,7 +69,14 @@ for key, value in pairs(DEFAULTS) do
 	State[key] = value
 end
 
--- Helfer ----------------------------------------------------------------------
+local Astro = {}
+Astro.T = T
+Astro.State = State
+Astro.DEFAULTS = DEFAULTS
+Astro.CONFIG = CONFIG
+Astro.status = { diag = "Status: OK" }
+
+-- Basis-Helfer -----------------------------------------------------------------
 
 local function create(className, props, parent)
 	local inst = Instance.new(className)
@@ -63,15 +89,22 @@ local function create(className, props, parent)
 	return inst
 end
 
-local function addCorner(parent, radius)
-	return create("UICorner", { CornerRadius = UDim.new(0, radius or 10) }, parent)
+local function corner(parent, radius)
+	return create("UICorner", { CornerRadius = UDim.new(0, radius or 12) }, parent)
 end
 
-local function addStroke(parent, color, thickness, transparency)
+local function stroke(parent, color, thickness, transparency)
 	return create("UIStroke", {
-		Color = color or Color3.fromRGB(255, 255, 255),
+		Color = color or T.line,
 		Thickness = thickness or 1,
-		Transparency = transparency or 0.85,
+		Transparency = transparency or 0.2,
+	}, parent)
+end
+
+local function gradient(parent, colorA, colorB, rotation)
+	return create("UIGradient", {
+		Color = ColorSequence.new(colorA, colorB),
+		Rotation = rotation or 0,
 	}, parent)
 end
 
@@ -80,7 +113,7 @@ local function label(parent, props)
 		BackgroundTransparency = 1,
 		Font = Enum.Font.Gotham,
 		TextSize = 14,
-		TextColor3 = TEXT,
+		TextColor3 = T.text,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Center,
 		Text = "",
@@ -91,163 +124,404 @@ local function label(parent, props)
 	return create("TextLabel", merged, parent)
 end
 
-local function makeGui(name, order)
-	local screen = Instance.new("ScreenGui")
-	screen.Name = name
-	screen.ResetOnSpawn = false
-	screen.IgnoreGuiInset = true
-	screen.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	screen.DisplayOrder = order
+local function tween(inst, time, props, style)
+	local info = TweenInfo.new(time or 0.18, style or Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	local tw = TweenService:Create(inst, info, props)
+	tw:Play()
+	return tw
+end
+
+local function newScreenGui(name, order)
+	local gui = Instance.new("ScreenGui")
+	gui.Name = name
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.DisplayOrder = order
 	local ok = pcall(function()
-		screen.Parent = (gethui and gethui()) or game:GetService("CoreGui")
+		gui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
 	end)
 	if not ok then
-		screen.Parent = lp:WaitForChild("PlayerGui")
+		gui.Parent = lp:WaitForChild("PlayerGui")
 	end
-	return screen
+	return gui
 end
 
-local espGui = makeGui("GW_ESP", 420)
-local uiGui = makeGui("GW_UI", 520)
+local espGui = newScreenGui("AstroEsp", 410)
+local uiGui = newScreenGui("AstroHub", 430)
 
--- Fadenkreuz-Kreis für das Aimbot-Sichtfeld -------------------------------------
+Astro.create = create
+Astro.corner = corner
+Astro.stroke = stroke
+Astro.gradient = gradient
+Astro.label = label
+Astro.tween = tween
+Astro.espGui = espGui
+Astro.uiGui = uiGui
 
-local fovFrame = create("Frame", {
-	Name = "FovCircle",
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Size = UDim2.fromOffset(0, 0),
-	BackgroundTransparency = 1,
-	Visible = false,
-}, espGui)
-
-local fovDots = {}
-for index = 1, 36 do
-	local dot = create("Frame", {
-		Size = UDim2.fromOffset(4, 4),
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		BackgroundColor3 = ACCENT,
-		BackgroundTransparency = 0.25,
-		BorderSizePixel = 0,
-	}, fovFrame)
-	addCorner(dot, 999)
-	fovDots[index] = dot
-end
-
-local fovDrawnRadius = -1
-local function drawFovCircle(radius)
-	if math.abs(radius - fovDrawnRadius) < 1 then
-		return
-	end
-	fovDrawnRadius = radius
-	local count = #fovDots
-	for index, dot in ipairs(fovDots) do
-		local angle = (index / count) * math.pi * 2
-		dot.Position = UDim2.fromOffset(math.cos(angle) * radius, math.sin(angle) * radius)
+Astro.setDiag = function(text)
+	Astro.status.diag = tostring(text)
+	if Astro.diagLabel then
+		pcall(function()
+			Astro.diagLabel.Text = Astro.status.diag
+		end)
 	end
 end
 
--- Eigene Oberfläche -------------------------------------------------------------
+-- FPS-Anzeige (immer sichtbar) ---------------------------------------------------
 
-local panel = create("Frame", {
-	Name = "Panel",
-	Size = UDim2.fromOffset(540, 364),
-	Position = UDim2.new(0.5, -270, 0.5, -182),
-	BackgroundColor3 = BG,
+local fpsPill = create("Frame", {
+	Name = "FpsPill",
+	AnchorPoint = Vector2.new(0.5, 0),
+	Size = UDim2.fromOffset(96, 26),
+	Position = UDim2.new(0.5, 0, 0, 10),
+	BackgroundColor3 = Color3.fromRGB(11, 14, 24),
+	BackgroundTransparency = 0.18,
+	BorderSizePixel = 0,
+	ZIndex = 30,
+}, uiGui)
+corner(fpsPill, 999)
+stroke(fpsPill, T.accent, 1, 0.7)
+local fpsScale = create("UIScale", { Scale = 1 }, fpsPill)
+local fpsDot = create("Frame", {
+	Size = UDim2.fromOffset(6, 6),
+	Position = UDim2.new(0, 13, 0.5, -3),
+	BackgroundColor3 = T.good,
+	BorderSizePixel = 0,
+	ZIndex = 31,
+}, fpsPill)
+corner(fpsDot, 999)
+local fpsLabel = label(fpsPill, {
+	Position = UDim2.fromOffset(25, 0),
+	Size = UDim2.new(1, -32, 1, 0),
+	Text = "60 FPS",
+	Font = Enum.Font.GothamBold,
+	TextSize = 12,
+	ZIndex = 31,
+})
+
+-- Toggle (immer sichtbar, frei verschiebbar) -------------------------------------
+
+local toggle = create("Frame", {
+	Name = "AstroToggle",
+	Size = UDim2.fromOffset(CONFIG.ToggleSize, CONFIG.ToggleSize),
+	BackgroundColor3 = T.card,
 	BackgroundTransparency = 0.04,
 	BorderSizePixel = 0,
+	ZIndex = 34,
 	ClipsDescendants = true,
 }, uiGui)
-addCorner(panel, 16)
-addStroke(panel, ACCENT, 1, 0.78)
+corner(toggle, 18)
+stroke(toggle, T.accent, 1.5, 0.35)
+local toggleScale = create("UIScale", { Scale = 1 }, toggle)
+local toggleBg = create("Frame", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundColor3 = T.accent,
+	BorderSizePixel = 0,
+	ZIndex = 34,
+}, toggle)
+corner(toggleBg, 18)
+gradient(toggleBg, T.accent, T.accent2, 45)
+local toggleGlyph = label(toggle, {
+	Size = UDim2.fromScale(1, 1),
+	Text = "A",
+	Font = Enum.Font.GothamBlack,
+	TextSize = 24,
+	TextColor3 = Color3.fromRGB(255, 255, 255),
+	TextXAlignment = Enum.TextXAlignment.Center,
+	ZIndex = 36,
+})
+local toggleImage = create("ImageLabel", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+	Image = "",
+	ScaleType = Enum.ScaleType.Fit,
+	Visible = false,
+	ZIndex = 36,
+}, toggle)
+local toggleHit = create("TextButton", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+	Text = "",
+	ZIndex = 37,
+}, toggle)
+
+local function applyToggleImage()
+	local src = CONFIG.ToggleImage
+	if type(src) ~= "string" or src == "" then
+		return
+	end
+	local resolved = src
+	if string.find(src, "http", 1, true) and type(getcustomasset) == "function" then
+		local ok, path = pcall(function()
+			local fileName = "astro_toggle.png"
+			if type(writefile) == "function" then
+				writefile(fileName, game:HttpGet(src, true))
+			end
+			return getcustomasset(fileName)
+		end)
+		if ok and type(path) == "string" then
+			resolved = path
+		end
+	end
+	toggleImage.Image = resolved
+	toggleImage.Visible = true
+	toggleBg.Visible = false
+	toggleGlyph.Visible = false
+end
+applyToggleImage()
+
+-- Fenster ------------------------------------------------------------------------
+
+local layout = { vp = Vector2.new(1280, 720), w = 900, h = 560, compact = false, scale = 1 }
+
+local window = create("Frame", {
+	Name = "Window",
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0.5, 0, 0.5, 0),
+	Size = UDim2.fromOffset(layout.w, layout.h),
+	BackgroundColor3 = T.panel,
+	BackgroundTransparency = 0.03,
+	BorderSizePixel = 0,
+	ClipsDescendants = true,
+	Visible = false,
+	ZIndex = 10,
+}, uiGui)
+corner(window, 20)
+stroke(window, T.accent, 1, 0.72)
+local windowScale = create("UIScale", { Scale = 1 }, window)
 
 local header = create("Frame", {
 	Name = "Header",
-	Size = UDim2.new(1, 0, 0, 50),
+	Size = UDim2.new(1, 0, 0, 58),
 	BackgroundTransparency = 1,
 	Active = true,
-}, panel)
+	ZIndex = 12,
+}, window)
 
 local logo = create("Frame", {
-	Size = UDim2.fromOffset(30, 30),
-	Position = UDim2.fromOffset(16, 10),
-	BackgroundColor3 = ACCENT,
+	Size = UDim2.fromOffset(32, 32),
+	Position = UDim2.fromOffset(16, 13),
+	BackgroundColor3 = T.accent,
 	BorderSizePixel = 0,
+	ZIndex = 13,
 }, header)
-addCorner(logo, 9)
+corner(logo, 10)
+gradient(logo, T.accent, T.accent2, 45)
 label(logo, {
 	Size = UDim2.fromScale(1, 1),
-	Text = "GW",
-	Font = Enum.Font.GothamBold,
-	TextSize = 13,
-	TextColor3 = Color3.fromRGB(8, 12, 20),
+	Text = "A",
+	Font = Enum.Font.GothamBlack,
+	TextSize = 17,
+	TextColor3 = Color3.fromRGB(255, 255, 255),
 	TextXAlignment = Enum.TextXAlignment.Center,
+	ZIndex = 14,
 })
 label(header, {
-	Position = UDim2.fromOffset(56, 6),
-	Size = UDim2.fromOffset(240, 20),
-	Text = "GUILD WARS",
+	Position = UDim2.fromOffset(58, 9),
+	Size = UDim2.new(1, -240, 0, 24),
+	Text = "Astro Hub – Made with Love",
 	Font = Enum.Font.GothamBold,
-	TextSize = 16,
+	TextSize = 17,
+	ZIndex = 13,
 })
 label(header, {
-	Position = UDim2.fromOffset(56, 25),
-	Size = UDim2.fromOffset(240, 16),
-	Text = "Aimbot · ESP · eigene UI",
+	Position = UDim2.fromOffset(58, 32),
+	Size = UDim2.new(1, -240, 0, 14),
+	Text = "Premium Dashboard · v" .. CONFIG.Version,
 	TextSize = 11,
-	TextColor3 = MUTED,
+	TextColor3 = T.muted,
+	ZIndex = 13,
 })
 
-local function headerButton(text, xOffset)
-	local btn = create("TextButton", {
-		Size = UDim2.fromOffset(30, 28),
-		Position = UDim2.new(1, xOffset, 0, 11),
-		BackgroundColor3 = Color3.fromRGB(28, 32, 46),
-		BorderSizePixel = 0,
-		Font = Enum.Font.GothamBold,
-		TextSize = 15,
-		TextColor3 = TEXT,
-		Text = text,
-		AutoButtonColor = true,
-	}, header)
-	addCorner(btn, 8)
-	return btn
-end
-local minBtn = headerButton("–", -76)
-local closeBtn = headerButton("×", -42)
+local headerChip = create("Frame", {
+	Size = UDim2.fromOffset(66, 24),
+	Position = UDim2.new(1, -124, 0, 17),
+	BackgroundColor3 = T.cardHi,
+	BackgroundTransparency = 0.25,
+	BorderSizePixel = 0,
+	ZIndex = 13,
+}, header)
+corner(headerChip, 999)
+local chipDot = create("Frame", {
+	Size = UDim2.fromOffset(6, 6),
+	Position = UDim2.new(0, 10, 0.5, -3),
+	BackgroundColor3 = T.good,
+	BorderSizePixel = 0,
+	ZIndex = 14,
+}, headerChip)
+corner(chipDot, 999)
+label(headerChip, {
+	Position = UDim2.fromOffset(22, 0),
+	Size = UDim2.new(1, -26, 1, 0),
+	Text = "Aktiv",
+	Font = Enum.Font.GothamBold,
+	TextSize = 11,
+	TextColor3 = T.good,
+	ZIndex = 14,
+})
 
-local floater = create("TextButton", {
-	Name = "Floater",
-	Size = UDim2.fromOffset(48, 48),
-	Position = UDim2.fromOffset(18, 110),
-	BackgroundColor3 = ACCENT,
+local closeBtn = create("TextButton", {
+	Size = UDim2.fromOffset(30, 30),
+	Position = UDim2.new(1, -44, 0, 14),
+	BackgroundColor3 = T.cardHi,
 	BorderSizePixel = 0,
 	Font = Enum.Font.GothamBold,
 	TextSize = 15,
-	TextColor3 = Color3.fromRGB(8, 12, 20),
-	Text = "GW",
-	AutoButtonColor = false,
-	Visible = false,
-}, uiGui)
-addCorner(floater, 24)
-addStroke(floater, Color3.fromRGB(255, 255, 255), 1.5, 0.55)
+	TextColor3 = T.text,
+	Text = "×",
+	AutoButtonColor = true,
+	ZIndex = 14,
+}, header)
+corner(closeBtn, 9)
 
-local function setPanelOpen(open)
-	State.uiOpen = open
-	panel.Visible = open
-	floater.Visible = not open
+local sidebar = create("Frame", {
+	Name = "Sidebar",
+	BackgroundTransparency = 1,
+	ZIndex = 12,
+}, window)
+local content = create("Frame", {
+	Name = "Content",
+	BackgroundTransparency = 1,
+	ClipsDescendants = true,
+	ZIndex = 11,
+}, window)
+local bottomNav = create("Frame", {
+	Name = "BottomNav",
+	BackgroundColor3 = T.bg,
+	BackgroundTransparency = 0.12,
+	BorderSizePixel = 0,
+	Visible = false,
+	ZIndex = 13,
+}, window)
+corner(bottomNav, 16)
+stroke(bottomNav, T.line, 1, 0.4)
+
+local sideFoot = label(sidebar, {
+	Position = UDim2.new(0, 4, 1, -42),
+	Size = UDim2.new(1, -8, 0, 16),
+	Text = "Astro Hub v" .. CONFIG.Version,
+	TextSize = 11,
+	Font = Enum.Font.GothamBold,
+	TextColor3 = T.muted,
+})
+local sideFoot2 = label(sidebar, {
+	Position = UDim2.new(0, 4, 1, -26),
+	Size = UDim2.new(1, -8, 0, 16),
+	Text = "Made with Love",
+	TextSize = 10,
+	TextColor3 = T.line,
+})
+
+-- Positionen, Größen & responsives Layout ----------------------------------------
+
+local togglePos = nil
+local windowOpen = false
+
+local function clampToggle()
+	local vp = layout.vp
+	local size = CONFIG.ToggleSize * layout.scale
+	if togglePos == nil then
+		togglePos = Vector2.new(vp.X - size - 16, math.floor(vp.Y * 0.28))
+	end
+	local x = math.clamp(togglePos.X, 4, math.max(4, vp.X - size - 4))
+	local y = math.clamp(togglePos.Y, 4, math.max(4, vp.Y - size - 4))
+	togglePos = Vector2.new(x, y)
+	toggle.Position = UDim2.fromOffset(math.floor(x), math.floor(y))
 end
 
-local function makeDraggable(target, handle, onClick)
-	local dragging = false
-	local moved = false
-	local startPos = nil
-	local startInput = nil
-	handle.InputBegan:Connect(function(input)
+local function clampWindow()
+	local vp = layout.vp
+	local w = layout.w * layout.scale
+	local h = layout.h * layout.scale
+	local pos = window.Position
+	local cx = vp.X * 0.5 + pos.X.Offset
+	local cy = vp.Y * 0.5 + pos.Y.Offset
+	cx = math.clamp(cx, w * 0.5 + 2, math.max(w * 0.5 + 2, vp.X - w * 0.5 - 2))
+	cy = math.clamp(cy, h * 0.5 + 2, math.max(h * 0.5 + 2, vp.Y - h * 0.5 - 2))
+	window.Position = UDim2.new(0.5, math.floor(cx - vp.X * 0.5), 0.5, math.floor(cy - vp.Y * 0.5))
+end
+
+local function applyLayout()
+	local vp = layout.vp
+	local scale = math.clamp(vp.Y / 780, 0.7, 1.3)
+	local winW = math.clamp(math.floor(vp.X * 0.64), 480, 900)
+	local winH = math.clamp(math.floor(vp.Y * 0.76), 320, 580)
+	winW = math.max(300, math.min(winW, vp.X - 28))
+	winH = math.max(260, math.min(winH, vp.Y - 28))
+	local compact = winW < 640 or (vp.X / math.max(vp.Y, 1)) < 1.1
+	layout.w, layout.h, layout.compact, layout.scale = winW, winH, compact, scale
+	window.Size = UDim2.fromOffset(winW, winH)
+	windowScale.Scale = scale
+	toggleScale.Scale = scale
+	fpsScale.Scale = scale
+	sidebar.Visible = not compact
+	bottomNav.Visible = compact
+	if compact then
+		content.Position = UDim2.fromOffset(12, 62)
+		content.Size = UDim2.new(1, -24, 1, -62 - 72)
+		bottomNav.Position = UDim2.new(0, 10, 1, -64)
+		bottomNav.Size = UDim2.new(1, -20, 0, 54)
+	else
+		sidebar.Position = UDim2.fromOffset(14, 62)
+		sidebar.Size = UDim2.new(0, 176, 1, -76)
+		content.Position = UDim2.fromOffset(202, 62)
+		content.Size = UDim2.new(1, -216, 1, -76)
+		bottomNav.Position = UDim2.new(0, 0, 1, -300)
+		bottomNav.Size = UDim2.fromOffset(0, 0)
+	end
+	fpsPill.Position = UDim2.new(0.5, 0, 0, 10)
+	clampToggle()
+	clampWindow()
+end
+
+local function refreshLayout()
+	local cam = Workspace.CurrentCamera
+	layout.vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+	applyLayout()
+end
+
+Astro.refreshLayout = refreshLayout
+Astro.resetToggle = function()
+	togglePos = nil
+	clampToggle()
+end
+
+local function setWindowOpen(open, instant)
+	windowOpen = open and true or false
+	if windowOpen then
+		window.Visible = true
+		if instant then
+			window.Size = UDim2.fromOffset(layout.w, layout.h)
+			window.BackgroundTransparency = 0.03
+		else
+			window.Size = UDim2.fromOffset(math.floor(layout.w * 0.92), math.floor(layout.h * 0.92))
+			window.BackgroundTransparency = 0.3
+			tween(window, 0.24, {
+				Size = UDim2.fromOffset(layout.w, layout.h),
+				BackgroundTransparency = 0.03,
+			}, Enum.EasingStyle.Back)
+		end
+	else
+		window.Visible = false
+	end
+end
+Astro.setWindowOpen = setWindowOpen
+
+closeBtn.Activated:Connect(function()
+	setWindowOpen(false)
+end)
+
+-- Fenster ziehen
+do
+	local dragging, moved = false, false
+	local startPos, startInput = nil, nil
+	header.InputBegan:Connect(function(input)
 		local kind = input.UserInputType
 		if kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch then
 			dragging = true
 			moved = false
-			startPos = target.Position
+			startPos = window.Position
 			startInput = input.Position
 		end
 	end)
@@ -262,7 +536,7 @@ local function makeDraggable(target, handle, onClick)
 				moved = true
 			end
 			if moved then
-				target.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+				window.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
 			end
 		end
 	end)
@@ -273,300 +547,24 @@ local function makeDraggable(target, handle, onClick)
 		local kind = input.UserInputType
 		if kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch then
 			dragging = false
-			if not moved and onClick then
-				onClick()
+			if moved then
+				clampWindow()
 			end
 		end
 	end)
 end
 
-makeDraggable(panel, header)
-makeDraggable(floater, floater, function()
-	setPanelOpen(true)
-end)
-minBtn.Activated:Connect(function()
-	setPanelOpen(false)
-end)
-closeBtn.Activated:Connect(function()
-	setPanelOpen(false)
-end)
-
-local sidebar = create("Frame", {
-	Size = UDim2.fromOffset(128, 272),
-	Position = UDim2.fromOffset(12, 54),
-	BackgroundTransparency = 1,
-}, panel)
-local pageHolder = create("Frame", {
-	Size = UDim2.new(1, -160, 0, 272),
-	Position = UDim2.fromOffset(148, 54),
-	BackgroundTransparency = 1,
-}, panel)
-
-local tabDefs = {
-	{ key = "aim", title = "Aimbot" },
-	{ key = "esp", title = "ESP" },
-	{ key = "info", title = "Info" },
-}
-local tabs = {}
-local pages = {}
-
-local function showTab(key)
-	for index, def in ipairs(tabDefs) do
-		local active = def.key == key
-		local tab = tabs[index]
-		tab.bg.BackgroundColor3 = if active then Color3.fromRGB(30, 36, 54) else CARD
-		tab.bg.BackgroundTransparency = if active then 0 else 0.35
-		tab.dot.BackgroundTransparency = if active then 0 else 1
-		tab.title.TextColor3 = if active then TEXT else MUTED
-		tab.title.Font = if active then Enum.Font.GothamBold else Enum.Font.GothamMedium
-		pages[def.key].Visible = active
-	end
-end
-
-for index, def in ipairs(tabDefs) do
-	local tab = create("TextButton", {
-		Size = UDim2.new(1, 0, 0, 40),
-		Position = UDim2.fromOffset(0, (index - 1) * 46),
-		BackgroundTransparency = 1,
-		Text = "",
-	}, sidebar)
-	local bg = create("Frame", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = CARD,
-		BackgroundTransparency = 0.35,
-		BorderSizePixel = 0,
-	}, tab)
-	addCorner(bg, 10)
-	local dot = create("Frame", {
-		Size = UDim2.fromOffset(4, 18),
-		Position = UDim2.new(0, 0, 0.5, -9),
-		BackgroundColor3 = ACCENT,
-		BorderSizePixel = 0,
-		BackgroundTransparency = 1,
-	}, bg)
-	addCorner(dot, 2)
-	local title = label(bg, {
-		Position = UDim2.fromOffset(16, 0),
-		Size = UDim2.new(1, -20, 1, 0),
-		Text = def.title,
-		TextSize = 14,
-		Font = Enum.Font.GothamMedium,
-		TextColor3 = MUTED,
-	})
-	tabs[index] = { btn = tab, bg = bg, dot = dot, title = title }
-	tab.Activated:Connect(function()
-		showTab(def.key)
-	end)
-end
-
-local function newPage(key)
-	local page = create("ScrollingFrame", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		ScrollBarThickness = 3,
-		ScrollBarImageColor3 = ACCENT,
-		CanvasSize = UDim2.new(0, 0, 0, 0),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ScrollingDirection = Enum.ScrollingDirection.Y,
-		Visible = false,
-	}, pageHolder)
-	create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 6) }, page)
-	pages[key] = page
-	return page
-end
-
--- Steuerelemente ---------------------------------------------------------------
-
-local refreshers = {}
-
-local function nextOrder(page)
-	local order = (page:GetAttribute("Order") or 0) + 1
-	page:SetAttribute("Order", order)
-	return order
-end
-
-local function addSection(page, text)
-	local holder = create("Frame", {
-		Size = UDim2.new(1, -8, 0, 24),
-		BackgroundTransparency = 1,
-		LayoutOrder = nextOrder(page),
-	}, page)
-	label(holder, {
-		Position = UDim2.fromOffset(2, 4),
-		Size = UDim2.fromScale(1, 1),
-		Text = string.upper(text),
-		Font = Enum.Font.GothamBold,
-		TextSize = 11,
-		TextColor3 = ACCENT,
-	})
-	return holder
-end
-
-local function addTextCard(page, text, height)
-	local card = create("Frame", {
-		Size = UDim2.new(1, -8, 0, height or 96),
-		BackgroundColor3 = CARD,
-		BackgroundTransparency = 0.2,
-		BorderSizePixel = 0,
-		LayoutOrder = nextOrder(page),
-	}, page)
-	addCorner(card, 10)
-	label(card, {
-		Position = UDim2.fromOffset(12, 8),
-		Size = UDim2.new(1, -24, 1, -16),
-		Text = text,
-		TextWrapped = true,
-		TextSize = 13,
-		TextColor3 = Color3.fromRGB(205, 213, 228),
-		TextYAlignment = Enum.TextYAlignment.Top,
-	})
-	return card
-end
-
-local function addToggle(page, text, key)
-	local row = create("TextButton", {
-		Size = UDim2.new(1, -8, 0, 36),
-		BackgroundColor3 = CARD,
-		BackgroundTransparency = 0.2,
-		BorderSizePixel = 0,
-		Text = "",
-		AutoButtonColor = false,
-		LayoutOrder = nextOrder(page),
-	}, page)
-	addCorner(row, 10)
-	label(row, {
-		Position = UDim2.fromOffset(12, 0),
-		Size = UDim2.new(1, -70, 1, 0),
-		Text = text,
-		TextSize = 14,
-	})
-	local pill = create("Frame", {
-		Size = UDim2.fromOffset(42, 24),
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -10, 0.5, 0),
-		BackgroundColor3 = SWITCH_OFF,
-		BorderSizePixel = 0,
-	}, row)
-	addCorner(pill, 12)
-	local knob = create("Frame", {
-		Size = UDim2.fromOffset(18, 18),
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 3, 0.5, 0),
-		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-		BorderSizePixel = 0,
-		ZIndex = 2,
-	}, pill)
-	addCorner(knob, 9)
-	local function apply(animate)
-		local on = State[key] and true or false
-		local goal = UDim2.new(if on then 1 else 0, if on then -21 else 3, 0.5, 0)
-		local color = if on then ACCENT else SWITCH_OFF
-		if animate then
-			TweenService:Create(knob, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = goal }):Play()
-			TweenService:Create(pill, TweenInfo.new(0.15), { BackgroundColor3 = color }):Play()
-		else
-			knob.Position = goal
-			pill.BackgroundColor3 = color
-		end
-	end
-	row.Activated:Connect(function()
-		State[key] = not State[key]
-		apply(true)
-	end)
-	apply(false)
-	table.insert(refreshers, function()
-		apply(false)
-	end)
-	return row
-end
-
-local function addSlider(page, text, key, minValue, maxValue, suffix, decimals)
-	local row = create("Frame", {
-		Size = UDim2.new(1, -8, 0, 50),
-		BackgroundColor3 = CARD,
-		BackgroundTransparency = 0.2,
-		BorderSizePixel = 0,
-		LayoutOrder = nextOrder(page),
-	}, page)
-	addCorner(row, 10)
-	label(row, {
-		Position = UDim2.fromOffset(12, 4),
-		Size = UDim2.new(1, -110, 0, 22),
-		Text = text,
-		TextSize = 14,
-	})
-	local valueLabel = label(row, {
-		Position = UDim2.new(1, -96, 0, 4),
-		Size = UDim2.fromOffset(84, 22),
-		TextXAlignment = Enum.TextXAlignment.Right,
-		TextSize = 13,
-		TextColor3 = ACCENT,
-		Font = Enum.Font.GothamMedium,
-	})
-	local track = create("Frame", {
-		Size = UDim2.new(1, -24, 0, 6),
-		Position = UDim2.fromOffset(12, 34),
-		BackgroundColor3 = Color3.fromRGB(46, 52, 72),
-		BorderSizePixel = 0,
-	}, row)
-	addCorner(track, 3)
-	local fill = create("Frame", {
-		Size = UDim2.new(0, 0, 1, 0),
-		BackgroundColor3 = ACCENT,
-		BorderSizePixel = 0,
-	}, track)
-	addCorner(fill, 3)
-	local knob = create("Frame", {
-		Size = UDim2.fromOffset(14, 14),
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-		BorderSizePixel = 0,
-		ZIndex = 2,
-	}, track)
-	addCorner(knob, 7)
-	local hit = create("TextButton", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		Text = "",
-	}, row)
-
-	local function formatValue(value)
-		if decimals and decimals > 0 then
-			return string.format("%." .. decimals .. "f", value) .. (suffix or "")
-		end
-		return tostring(math.floor(value + 0.5)) .. (suffix or "")
-	end
-
-	local function apply()
-		local alpha = math.clamp((State[key] - minValue) / (maxValue - minValue), 0, 1)
-		fill.Size = UDim2.new(alpha, 0, 1, 0)
-		knob.Position = UDim2.new(alpha, 0, 0.5, 0)
-		valueLabel.Text = formatValue(State[key])
-	end
-
-	local dragging = false
-	local function setFromX(x)
-		local width = track.AbsoluteSize.X
-		if width <= 0 then
-			return
-		end
-		local alpha = math.clamp((x - track.AbsolutePosition.X) / width, 0, 1)
-		local raw = minValue + alpha * (maxValue - minValue)
-		if not decimals or decimals == 0 then
-			raw = math.floor(raw + 0.5)
-		else
-			raw = math.floor(raw * 100 + 0.5) / 100
-		end
-		State[key] = raw
-		apply()
-	end
-
-	hit.InputBegan:Connect(function(input)
+-- Toggle ziehen und klicken
+do
+	local dragging, moved = false, false
+	local startPos, startInput = nil, nil
+	toggleHit.InputBegan:Connect(function(input)
 		local kind = input.UserInputType
 		if kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch then
 			dragging = true
-			setFromX(input.Position.X)
+			moved = false
+			startPos = togglePos or Vector2.new(0, 0)
+			startInput = input.Position
 		end
 	end)
 	UserInputService.InputChanged:Connect(function(input)
@@ -575,138 +573,237 @@ local function addSlider(page, text, key, minValue, maxValue, suffix, decimals)
 		end
 		local kind = input.UserInputType
 		if kind == Enum.UserInputType.MouseMovement or kind == Enum.UserInputType.Touch then
-			setFromX(input.Position.X)
+			local delta = input.Position - startInput
+			if not moved and (math.abs(delta.X) > 6 or math.abs(delta.Y) > 6) then
+				moved = true
+			end
+			if moved then
+				togglePos = startPos + delta
+				clampToggle()
+			end
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)
+		if not dragging then
+			return
+		end
 		local kind = input.UserInputType
 		if kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch then
 			dragging = false
-		end
-	end)
-
-	apply()
-	table.insert(refreshers, apply)
-	return row
-end
-
-local function addChoice(page, text, key, choices)
-	local row = create("Frame", {
-		Size = UDim2.new(1, -8, 0, 36),
-		BackgroundColor3 = CARD,
-		BackgroundTransparency = 0.2,
-		BorderSizePixel = 0,
-		LayoutOrder = nextOrder(page),
-	}, page)
-	addCorner(row, 10)
-	label(row, {
-		Position = UDim2.fromOffset(12, 0),
-		Size = UDim2.new(1, -140, 1, 0),
-		Text = text,
-		TextSize = 14,
-	})
-	local btn = create("TextButton", {
-		Size = UDim2.fromOffset(118, 26),
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -8, 0.5, 0),
-		BackgroundColor3 = Color3.fromRGB(32, 38, 56),
-		BorderSizePixel = 0,
-		Font = Enum.Font.GothamMedium,
-		TextSize = 13,
-		TextColor3 = TEXT,
-		Text = State[key] .. "  ›",
-		AutoButtonColor = true,
-	}, row)
-	addCorner(btn, 8)
-	btn.Activated:Connect(function()
-		local found = 1
-		for index, choice in ipairs(choices) do
-			if choice == State[key] then
-				found = index
-				break
+			if not moved then
+				setWindowOpen(not windowOpen)
 			end
 		end
-		State[key] = choices[(found % #choices) + 1]
-		btn.Text = State[key] .. "  ›"
 	end)
-	table.insert(refreshers, function()
-		btn.Text = State[key] .. "  ›"
-	end)
-	return row
 end
 
--- Seiten und Inhalt ------------------------------------------------------------
+-- Kamera-Ansicht beobachten (Rotation / Auflösung) --------------------------------
 
-local aimPage = newPage("aim")
-addSection(aimPage, "Zielhilfe")
-addToggle(aimPage, "Aimbot an", "aimOn")
-addToggle(aimPage, "Nur bei Rechtsklick halten", "aimHold")
-addToggle(aimPage, "Fadenkreuz-Kreis zeigen", "aimCircle")
-addSection(aimPage, "Ziel-Suche")
-addSlider(aimPage, "Sichtfeld (FOV)", "aimFov", 30, 500, " px", 0)
-addSlider(aimPage, "Glättung (1 = sofort)", "aimSmooth", 0.05, 1, "", 2)
-addSlider(aimPage, "Reichweite", "aimRange", 50, 1500, " studs", 0)
-addChoice(aimPage, "Zielpunkt", "aimPart", { "Kopf", "Brust", "Körper" })
-addToggle(aimPage, "Nur Gegner (Team-Prüfung)", "aimTeam")
-addToggle(aimPage, "Sichtlinie prüfen (Wand-Check)", "aimWall")
-
-local espPage = newPage("esp")
-addSection(espPage, "Spieler-Ansicht")
-addToggle(espPage, "ESP an", "espOn")
-addToggle(espPage, "Nur Gegner (Team-Prüfung)", "espTeam")
-addSection(espPage, "Anzeige")
-addToggle(espPage, "Kiste (Box)", "espBox")
-addToggle(espPage, "Lebensbalken", "espHealth")
-addToggle(espPage, "Name & Distanz", "espName")
-addToggle(espPage, "Linie zur Mitte (Tracer)", "espTracer")
-addToggle(espPage, "Leuchten (Highlight)", "espGlow")
-addSlider(espPage, "Max. Distanz", "espDist", 100, 1500, " studs", 0)
-
-local infoPage = newPage("info")
-addSection(infoPage, "Info")
-addTextCard(
-	infoPage,
-	"Aimbot: Die Kamera zieht zum nächsten Gegner nahe der Bildschirmmitte. Schießen musst du selbst.\n\nESP: Box, Lebensbalken, Name, Distanz, Linie und Leuchten für Spieler.\n\nSilent Aim kommt im nächsten Update, sobald die Dumper-Daten da sind.",
-	150
-)
-addSection(infoPage, "Steuerung")
-addTextCard(
-	infoPage,
-	"GW-Symbol am Rand: Fenster öffnen und schließen.\nTitelzeile ziehen: Fenster verschieben.\nSchalter: antippen. Regler: ziehen.\nGegner = rot, eigenes Team = blau.",
-	108
-)
-local resetBtn = create("TextButton", {
-	Size = UDim2.new(1, -8, 0, 36),
-	BackgroundColor3 = Color3.fromRGB(34, 40, 58),
-	BorderSizePixel = 0,
-	Font = Enum.Font.GothamMedium,
-	TextSize = 14,
-	TextColor3 = TEXT,
-	Text = "Einstellungen zurücksetzen",
-	AutoButtonColor = true,
-	LayoutOrder = nextOrder(infoPage),
-}, infoPage)
-addCorner(resetBtn, 10)
-resetBtn.Activated:Connect(function()
-	for key, value in pairs(DEFAULTS) do
-		State[key] = value
+local cameraConn = nil
+local function bindCamera()
+	if cameraConn then
+		cameraConn:Disconnect()
+		cameraConn = nil
 	end
-	for _, refresh in ipairs(refreshers) do
-		refresh()
+	local cam = Workspace.CurrentCamera
+	if cam then
+		cameraConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(refreshLayout)
 	end
-end)
+	refreshLayout()
+end
+Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
+bindCamera()
 
-local footer = create("Frame", {
-	Size = UDim2.new(1, -24, 0, 22),
-	Position = UDim2.new(0, 12, 1, -30),
-	BackgroundTransparency = 1,
-}, panel)
-local statusLabel = label(footer, {
-	Size = UDim2.fromScale(1, 1),
-	Text = "Bereit",
-	TextSize = 12,
-	TextColor3 = MUTED,
-})
+-- Tabs & Navigation (modular) -----------------------------------------------------
 
-setPanelOpen(true)
-showTab("aim")
+local tabs = {}
+local pages = {}
+local navItems = {}
+local activeTabId = nil
+
+local function registerTab(def)
+	table.insert(tabs, def)
+end
+Astro.registerTab = registerTab
+
+local function setNavActive(defId)
+	for _, entry in ipairs(navItems) do
+		local active = entry.id == defId
+		entry.bg.BackgroundColor3 = if active then Color3.fromRGB(31, 41, 68) else T.card
+		entry.bg.BackgroundTransparency = if active then 0 else 0.45
+		entry.title.TextColor3 = if active then T.text else T.muted
+		entry.title.Font = if active then Enum.Font.GothamBold else Enum.Font.GothamMedium
+		if entry.icon then
+			entry.icon.BackgroundColor3 = if active then T.accent else T.cardHi
+			entry.icon.BackgroundTransparency = if active then 0 else 0.25
+			entry.iconLabel.TextColor3 = if active then Color3.fromRGB(255, 255, 255) else T.muted
+		end
+		if entry.indicator then
+			entry.indicator.Visible = active
+		end
+	end
+end
+
+local function ensurePage(def)
+	local page = pages[def.id]
+	if page then
+		return page
+	end
+	page = create("ScrollingFrame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 3,
+		ScrollBarImageColor3 = T.accent,
+		CanvasSize = UDim2.new(0, 0, 0, 0),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		Visible = false,
+		ZIndex = 12,
+	}, content)
+	create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 10) }, page)
+	pages[def.id] = page
+	if def.build then
+		local ok, err = pcall(def.build, page)
+		if not ok then
+			Astro.setDiag("Tab-Fehler " .. def.id .. ": " .. tostring(err))
+			warn("[Astro Hub] Tab-Fehler " .. def.id .. ": " .. tostring(err))
+		end
+	end
+	return page
+end
+
+local function showTab(id)
+	local def = nil
+	for _, entry in ipairs(tabs) do
+		if entry.id == id then
+			def = entry
+			break
+		end
+	end
+	if not def then
+		return
+	end
+	local page = ensurePage(def)
+	activeTabId = id
+	for pageId, other in ipairs(pages) do
+		other.Visible = pageId == id
+	end
+	page.CanvasPosition = Vector2.new(0, 0)
+	setNavActive(id)
+end
+Astro.showTab = showTab
+
+local function mount()
+	if Astro.mounted then
+		return
+	end
+	Astro.mounted = true
+	local count = math.max(#tabs, 1)
+	for index, def in ipairs(tabs) do
+		-- Seitenleiste (breite Bildschirme)
+		local item = create("TextButton", {
+			Size = UDim2.new(1, 0, 0, 44),
+			Position = UDim2.fromOffset(0, (index - 1) * 50),
+			BackgroundTransparency = 1,
+			Text = "",
+			AutoButtonColor = false,
+			ZIndex = 13,
+		}, sidebar)
+		local bg = create("Frame", {
+			Size = UDim2.fromScale(1, 1),
+			BackgroundColor3 = T.card,
+			BackgroundTransparency = 0.45,
+			BorderSizePixel = 0,
+			ZIndex = 13,
+		}, item)
+		corner(bg, 12)
+		local indicator = create("Frame", {
+			Size = UDim2.fromOffset(3, 20),
+			Position = UDim2.new(0, 0, 0.5, -10),
+			BackgroundColor3 = T.accent,
+			BorderSizePixel = 0,
+			Visible = false,
+			ZIndex = 14,
+		}, bg)
+		corner(indicator, 2)
+		local icon = create("Frame", {
+			Size = UDim2.fromOffset(26, 26),
+			Position = UDim2.fromOffset(12, 9),
+			BackgroundColor3 = T.cardHi,
+			BorderSizePixel = 0,
+			ZIndex = 14,
+		}, bg)
+		corner(icon, 8)
+		local iconLabel = label(icon, {
+			Size = UDim2.fromScale(1, 1),
+			Text = def.glyph,
+			Font = Enum.Font.GothamBold,
+			TextSize = 13,
+			TextColor3 = T.muted,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			ZIndex = 15,
+		})
+		local title = label(bg, {
+			Position = UDim2.fromOffset(48, 0),
+			Size = UDim2.new(1, -56, 1, 0),
+			Text = def.title,
+			TextSize = 14,
+			Font = Enum.Font.GothamMedium,
+			TextColor3 = T.muted,
+			ZIndex = 14,
+		})
+		item.Activated:Connect(function()
+			showTab(def.id)
+		end)
+		table.insert(navItems, {
+			id = def.id,
+			bg = bg,
+			icon = icon,
+			iconLabel = iconLabel,
+			title = title,
+			indicator = indicator,
+		})
+
+		-- Untere Leiste (schmale Bildschirme)
+		local cItem = create("TextButton", {
+			Size = UDim2.new(1 / count, -6, 1, -8),
+			Position = UDim2.new((index - 1) / count, 3, 0, 4),
+			BackgroundTransparency = 1,
+			Text = "",
+			AutoButtonColor = false,
+			ZIndex = 14,
+		}, bottomNav)
+		local cBg = create("Frame", {
+			Size = UDim2.fromScale(1, 1),
+			BackgroundColor3 = T.card,
+			BackgroundTransparency = 0.45,
+			BorderSizePixel = 0,
+			ZIndex = 14,
+		}, cItem)
+		corner(cBg, 12)
+		local cTitle = label(cBg, {
+			Size = UDim2.fromScale(1, 1),
+			Text = def.glyph .. "  " .. (def.short or def.title),
+			TextSize = 11,
+			Font = Enum.Font.GothamMedium,
+			TextColor3 = T.muted,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			ZIndex = 15,
+		})
+		cItem.Activated:Connect(function()
+			showTab(def.id)
+		end)
+		table.insert(navItems, {
+			id = def.id,
+			bg = cBg,
+			title = cTitle,
+		})
+	end
+	refreshLayout()
+	if tabs[1] then
+		showTab(tabs[1].id)
+	end
+	setWindowOpen(true, true)
+end
+Astro.mount = mount
