@@ -12,7 +12,7 @@ local PARTS = 3
 local function fetchPart(index)
 	for _, base in ipairs(BASES) do
 		local ok, body = pcall(function()
-			return game:HttpGet(base .. "part" .. index .. ".lua?v=2", true)
+			return game:HttpGet(base .. "part" .. index .. ".lua?v=3", true)
 		end)
 		if ok and type(body) == "string" and #body > 100 and string.find(body, "Astro", 1, true) then
 			return body
