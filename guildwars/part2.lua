@@ -87,11 +87,8 @@ local function buildMain(tab)
 	if type(displayName) ~= "string" or displayName == "" then
 		displayName = lp.Name
 	end
-	local member = lp.MembershipType
 	local planText = "Free"
-	if member == Enum.MembershipType.Lifetime then
-		planText = "Premium · Lifetime"
-	elseif member == Enum.MembershipType.Premium then
+	if lp.MembershipType == Enum.MembershipType.Premium then
 		planText = "Premium"
 	end
 
@@ -181,6 +178,7 @@ local function buildAimbot(tab)
 	})
 	addToggle(s3, "Nur Gegner (Team-Prüfung)", "Standardmäßig aus", "aimTeam")
 	addToggle(s3, "Sichtlinie prüfen (Wand-Check)", nil, "aimWall")
+	addToggle(s3, "Bots/NPCs einbeziehen", "Zombies und Trainings-Bots", "aimNpc")
 end
 
 -- Tab: ESP -------------------------------------------------------------------------
@@ -194,8 +192,9 @@ local function buildEsp(tab)
 		BoxBorder = true,
 		Opened = true,
 	})
-	addToggle(s1, "ESP an", "Zeichnet Spieler auf dem Bildschirm", "espOn")
+	addToggle(s1, "ESP an", "Zeichnet Spieler und Bots auf dem Bildschirm", "espOn")
 	addToggle(s1, "Nur Gegner (Team-Prüfung)", "Standardmäßig aus", "espTeam")
+	addToggle(s1, "Bots/NPCs einbeziehen", "Zombies und Trainings-Bots", "espNpc")
 	addToggle(s1, "Leuchten (Highlight)", nil, "espGlow")
 	addSlider(s1, "Max. Distanz", "In Studs", "espDist", 100, 1500, 25)
 
@@ -332,6 +331,7 @@ function Astro.mount()
 		MaxSize = Vector2.new(860, 560),
 		Resizable = true,
 		AutoScale = true,
+		NewElements = true,
 		HideSearchBar = true,
 		SideBarWidth = 176,
 		Topbar = { Height = 48, ButtonsType = "Mac" },

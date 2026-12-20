@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v3.0 · GUILD WARS
+--  ASTRO HUB · v3.1 · GUILD WARS
 --  Teil 1/3 · Kern, WindUI-Loader, Astro-Theme, Overlay (Toggle + FPS)
 -- ============================================================================
 
@@ -20,7 +20,7 @@ local lp = Players.LocalPlayer
 local CONFIG = {
 	ToggleImage = "",
 	ToggleSize = 56,
-	Version = "3.0",
+	Version = "3.1",
 }
 
 local DEFAULTS = {
@@ -33,8 +33,10 @@ local DEFAULTS = {
 	aimPart = "Kopf",
 	aimTeam = false,
 	aimWall = false,
+	aimNpc = true,
 	espOn = true,
 	espTeam = false,
+	espNpc = true,
 	espBox = true,
 	espHealth = true,
 	espName = true,
@@ -379,39 +381,54 @@ end
 
 function Astro.applyTheme(WindUI)
 	local ok = pcall(function()
-		local toggleColor = Color3.fromRGB(92, 200, 255)
-		if type(WindUI.Gradient) == "function" then
-			local grad = WindUI:Gradient({
-				["0"] = { Color = Color3.fromRGB(92, 200, 255), Transparency = 0 },
-				["100"] = { Color = Color3.fromRGB(139, 124, 255), Transparency = 0 },
-			}, { Rotation = 45 })
-			if grad ~= nil then
-				toggleColor = grad
+		local function makeGradient(stops, rotation)
+			if type(WindUI.Gradient) ~= "function" then
+				return nil
 			end
+			local list = {}
+			for _, stop in ipairs(stops) do
+				list[tostring(stop[1])] = { Color = stop[2], Transparency = stop[3] or 0 }
+			end
+			return WindUI:Gradient(list, { Rotation = rotation or 0 })
 		end
+		local cyan = Color3.fromRGB(92, 200, 255)
+		local violet = Color3.fromRGB(139, 124, 255)
+		local toggleGrad = makeGradient({ { 0, cyan }, { 100, violet } }, 45)
+		local buttonGrad = makeGradient({ { 0, cyan }, { 100, violet } }, 45)
+		local bgGrad = makeGradient({
+			{ 0, Color3.fromRGB(7, 10, 22) },
+			{ 55, Color3.fromRGB(13, 17, 38) },
+			{ 100, Color3.fromRGB(26, 17, 58) },
+		}, 135)
+		local accentGrad = makeGradient({
+			{ 0, Color3.fromRGB(14, 19, 40) },
+			{ 100, Color3.fromRGB(21, 26, 56) },
+		}, 90)
 		WindUI:AddTheme({
 			Name = "Astro",
-			Background = Color3.fromRGB(11, 15, 28),
-			Accent = Color3.fromRGB(17, 23, 43),
-			Dialog = Color3.fromRGB(20, 27, 50),
-			Outline = Color3.fromRGB(44, 58, 94),
-			Text = Color3.fromRGB(238, 242, 251),
-			Placeholder = Color3.fromRGB(140, 150, 174),
-			Button = Color3.fromRGB(92, 200, 255),
+			Background = bgGrad or Color3.fromRGB(10, 13, 26),
+			Accent = accentGrad or Color3.fromRGB(15, 20, 40),
+			Dialog = Color3.fromRGB(20, 27, 52),
+			Outline = Color3.fromRGB(58, 74, 130),
+			Text = Color3.fromRGB(242, 245, 255),
+			Placeholder = Color3.fromRGB(138, 149, 184),
+			Button = buttonGrad or cyan,
 			Icon = Color3.fromRGB(127, 216, 255),
-			Toggle = toggleColor,
-			Slider = Color3.fromRGB(92, 200, 255),
-			Checkbox = Color3.fromRGB(92, 200, 255),
-			Primary = Color3.fromRGB(92, 200, 255),
-			SliderIcon = Color3.fromRGB(140, 150, 174),
-			PanelBackground = Color3.fromRGB(16, 22, 43),
-			PanelBackgroundTransparency = 0.5,
-			LabelBackground = Color3.fromRGB(20, 27, 50),
-			LabelBackgroundTransparency = 0.35,
+			Toggle = toggleGrad or cyan,
+			Slider = cyan,
+			Checkbox = cyan,
+			Primary = cyan,
+			SliderIcon = Color3.fromRGB(154, 166, 200),
+			PanelBackground = Color3.fromRGB(12, 17, 36),
+			PanelBackgroundTransparency = 0.25,
+			LabelBackground = Color3.fromRGB(10, 15, 32),
+			LabelBackgroundTransparency = 0.4,
+			ElementBackground = Color3.fromRGB(21, 28, 56),
+			ElementBackgroundTransparency = 0,
 			WindowTopbarTitle = Color3.fromRGB(255, 255, 255),
-			WindowTopbarAuthor = Color3.fromRGB(140, 150, 174),
+			WindowTopbarAuthor = Color3.fromRGB(154, 166, 200),
 			WindowTopbarIcon = Color3.fromRGB(127, 216, 255),
-			WindowTopbarButtonIcon = Color3.fromRGB(199, 210, 234),
+			WindowTopbarButtonIcon = Color3.fromRGB(205, 216, 245),
 		})
 		local applied = WindUI:SetTheme("Astro")
 		if applied == nil then
