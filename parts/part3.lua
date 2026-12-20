@@ -1,82 +1,3 @@
-local function tryUiFlow(now)
-	if not CONFIG.AutoUiClick then
-		return
-	end
-	if now - lastUiActionAt < 1.0 then
-		return
-	end
-
-	local spawnButton = findButton({ "spawn", "ausfahren", "losfahren", "scooter rufen", "roller rufen", "call scooter", "call vehicle" })
-	if spawnButton then
-		lastUiActionAt = now
-		clickButton(spawnButton)
-		return
-	end
-
-	local garageButton = findButton({ "garage" })
-	if garageButton then
-		lastUiActionAt = now
-		clickButton(garageButton)
-		return
-	end
-
-	local phoneButton = findButton({ "phone", "handy", "telefon", "smartphone", "mobile", "cellphone" })
-	if phoneButton then
-		lastUiActionAt = now
-		clickButton(phoneButton)
-	end
-end
-
-local function promptText(prompt)
-	local pieces = {
-		tostring(prompt.ActionText or ""),
-		tostring(prompt.ObjectText or ""),
-		tostring(prompt.Parent and prompt.Parent.Name or ""),
-	}
-	local model = prompt:FindFirstAncestorOfClass("Model")
-	if model then
-		table.insert(pieces, model.Name)
-	end
-	return string.lower(table.concat(pieces, " "))
-end
-
-local function modelMatches(a, b)
-	if not a or not b then
-		return false
-	end
-	if a == b then
-		return true
-	end
-	local ok, related = pcall(function()
-		return a:IsAncestorOf(b) or b:IsAncestorOf(a)
-	end)
-	return ok and related
-end
-
-local function refreshMountCache(now)
-	if now - mountCacheAt < CONFIG.MountCacheSeconds then
-		return
-	end
-	mountCacheAt = now
-	table.clear(cachedSeats)
-	table.clear(cachedPrompts)
-	table.clear(cachedScooters)
-
-	local character = localPlayer.Character
-	local root = character and character:FindFirstChild("HumanoidRootPart")
-	if not root or not root:IsA("BasePart") then
-		return
-	end
-	local origin = root.Position
-	local range = CONFIG.MountSearchRange
-
-	local ok, descendants = pcall(function()
-		return workspace:GetDescendants()
-	end)
-	if not ok then
-		return
-	end
-
 	for _, instance in ipairs(descendants) do
 		local class = instance.ClassName
 		if class == "VehicleSeat" or class == "Seat" then
@@ -397,6 +318,16 @@ local navGeneration = 0
 local navRetryAt = 0
 local navIndexAt = 0
 
+-- Route generation from the map: the preset goals are turned into real stops by
+-- PathfindingService and the corridor scan.
+local generatedRoute = nil
+local generatedRouteIndex = nil
+local generatedRouteAnchor = nil
+local routeGenActive = false
+local routeGenId = 0
+local routeGenRetryAt = 0
+local GOAL_SCALES = { 1.0, 0.82, 0.64, 0.48, 0.34 }
+
 local function currentRouteName()
 	return PRESET_ROUTES[activeRouteIndex].name
 end
@@ -498,19 +429,136 @@ local function snapPointToGround(x, z, refY)
 	return Vector3.new(x, hit.Position.Y, z)
 end
 
-local function buildPresetWaypoints(index, anchor)
-	local preset = PRESET_ROUTES[index]
-	local list = {}
-	local forwardDir = dirFromYaw(anchor.yaw)
-	local rightDir = dirFromYaw(anchor.yaw - math.pi / 2)
-	for _, offset in ipairs(preset.offsets) do
-		local raw = anchor.pos + forwardDir * offset[1] + rightDir * offset[2]
-		local snapped = snapPointToGround(raw.X, raw.Z, anchor.pos.Y)
-		if snapped then
-			table.insert(list, snapped)
+-- Ground check for a free spot: a downward ray must hit solid, non-water ground
+-- close to the reference height.
+local function groundAt(x, z, refY)
+	local origin = Vector3.new(x, refY + 4, z)
+	local hit = workspace:Raycast(origin, Vector3.new(0, -30, 0), scanParams)
+	if not hit or hit.Material == Enum.Material.Water then
+		return nil
+	end
+	if math.abs(hit.Position.Y - refY) > 10 then
+		return nil
+	end
+	return Vector3.new(x, hit.Position.Y, z)
+end
+
+-- A free drivable spot near the ideal goal: solid ground, open corridor in the
+-- goal direction and some room to the side. Used when no path reaches the goal.
+local function findDrivableSpot(anchorPos, goalYaw, maxDist)
+	local offsets = { 0, 18, -18, 36, -36, 60, -60, 90, -90 }
+	local best = nil
+	local bestScore = -math.huge
+	for _, scale in ipairs(GOAL_SCALES) do
+		for _, offset in ipairs(offsets) do
+			local yaw = wrapAngle(goalYaw + math.rad(offset))
+			local target = anchorPos + dirFromYaw(yaw) * (maxDist * scale)
+			local ground = groundAt(target.X, target.Z, anchorPos.Y)
+			if ground then
+				local head = ground + Vector3.new(0, 3, 0)
+				local clear = corridorClear(head, goalYaw, 24)
+				local side = corridorClear(head, wrapAngle(goalYaw + math.pi / 2), 12)
+				if clear >= 12 and side >= 8 then
+					local score = clear + side + scale * 6 - math.abs(offset) * 0.05
+					if score > bestScore then
+						bestScore = score
+						best = ground
+					end
+				end
+			end
 		end
 	end
+	return best
+end
+
+-- Asks PathfindingService for a path and turns its waypoints into route stops.
+-- Every stop is a position on the navmesh, so it lies on the real map.
+local function computeRoutePath(startPos, goalPos)
+	local path = nil
+	local created = pcall(function()
+		path = PathfindingService:CreatePath({
+			AgentRadius = CONFIG.PathAgentRadius,
+			AgentHeight = CONFIG.PathAgentHeight,
+			AgentCanJump = false,
+			WaypointSpacing = CONFIG.RoutePathSpacing,
+		})
+	end)
+	if not created or not path then
+		return nil
+	end
+	local computed = pcall(function()
+		path:ComputeAsync(startPos, goalPos)
+	end)
+	if not computed or path.Status ~= Enum.PathStatus.Success then
+		return nil
+	end
+	local waypoints = path:GetWaypoints()
+	if type(waypoints) ~= "table" or #waypoints < 2 then
+		return nil
+	end
+	local list = {}
+	for index = 2, #waypoints do
+		local pos = waypoints[index].Position
+		if #list == 0 or flatDistance(list[#list], pos) >= CONFIG.RouteStopSpacing then
+			table.insert(list, pos)
+		end
+	end
+	local last = waypoints[#waypoints].Position
+	if #list == 0 or flatDistance(list[#list], last) > 4 then
+		table.insert(list, last)
+	end
 	return list
+end
+
+-- Builds the stops of a preset route for the current anchor. For every goal the
+-- pathfinder is asked first; if the goal is blocked (building, water) smaller
+-- versions are tried, then a free drivable spot from the corridor scan.
+local function generatePresetRoute(index, anchor)
+	local preset = PRESET_ROUTES[index]
+	local stops = {}
+
+	local function addStop(point)
+		local snapped = snapPointToGround(point.X, point.Z, point.Y)
+		if not snapped then
+			return false
+		end
+		if #stops > 0 and flatDistance(stops[#stops], snapped) < 8 then
+			return false
+		end
+		table.insert(stops, snapped)
+		return true
+	end
+
+	for _, goal in ipairs(preset.goals) do
+		local goalYaw = wrapAngle(anchor.yaw + math.rad(goal[1]))
+		local goalDir = dirFromYaw(goalYaw)
+		local fromPos = stops[#stops] or anchor.pos
+		local added = false
+
+		for _, scale in ipairs(GOAL_SCALES) do
+			local goalPos = anchor.pos + goalDir * (goal[2] * scale)
+			local pathStops = computeRoutePath(fromPos, goalPos)
+			if pathStops then
+				local before = #stops
+				for _, point in ipairs(pathStops) do
+					addStop(point)
+				end
+				if #stops > before then
+					added = true
+					break
+				end
+			end
+		end
+
+		if not added then
+			local spot = findDrivableSpot(anchor.pos, goalYaw, goal[2])
+			if spot then
+				addStop(spot)
+			end
+		end
+	end
+
+	return stops
 end
 
 local function usingStoredRoute()
@@ -527,34 +575,14 @@ invalidateNavigation = function()
 	navIndexAt = 0
 end
 
-local function rebuildActiveWaypoints()
-	table.clear(activeWaypoints)
-	local route = routes[activeRouteIndex]
-	if #route.points >= 2 then
-		for _, point in ipairs(route.points) do
-			table.insert(activeWaypoints, point)
-		end
-	elseif #route.learned >= 2 then
-		for _, point in ipairs(route.learned) do
-			table.insert(activeWaypoints, point)
-		end
-	elseif routeAnchor then
-		for _, point in ipairs(buildPresetWaypoints(activeRouteIndex, routeAnchor)) do
-			table.insert(activeWaypoints, point)
-		end
-	end
-	local count = #activeWaypoints
-	if count == 0 then
-		waypointIndex = 1
-	else
-		waypointIndex = ((waypointIndex - 1) % count) + 1
-	end
-	waypointBestDist = math.huge
-	waypointStallTime = 0
-	learnBuffer = {}
-	learnLastPos = nil
-	learnSkips = 0
-	invalidateNavigation()
-	lineDirty = true
+local startRouteGeneration
+
+local function cancelRouteGeneration()
+	routeGenId += 1
+	routeGenActive = false
+	generatedRoute = nil
+	generatedRouteIndex = nil
+	generatedRouteAnchor = nil
+	routeGenRetryAt = 0
 end
 

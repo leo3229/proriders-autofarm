@@ -1,105 +1,3 @@
--- Tab "Scan"
-local ScanTab = Window:Tab({ Title = "Scan", Icon = "scan" })
-ScanTab:Section({ Title = "Raycast-Scan" })
-ScanTab:Slider({
-	Title = "Scan-Reichweite",
-	Desc = "Studs",
-	Step = 1,
-	Value = { Min = 15, Max = 60, Default = CONFIG.ScanRange },
-	Callback = function(value)
-		CONFIG.ScanRange = tonumber(value) or CONFIG.ScanRange
-	end,
-})
-ScanTab:Slider({
-	Title = "Bremsabstand",
-	Desc = "Studs – davor bremst der Roller ab",
-	Step = 1,
-	Value = { Min = 5, Max = 20, Default = CONFIG.BrakeDistance },
-	Callback = function(value)
-		CONFIG.BrakeDistance = tonumber(value) or CONFIG.BrakeDistance
-	end,
-})
-ScanTab:Slider({
-	Title = "Eingeklemmt ab",
-	Desc = "Studs – weniger freier Weg überall = zurücksetzen",
-	Step = 1,
-	Value = { Min = 2, Max = 12, Default = CONFIG.BoxedInDistance },
-	Callback = function(value)
-		CONFIG.BoxedInDistance = tonumber(value) or CONFIG.BoxedInDistance
-	end,
-})
-ScanTab:Section({ Title = "Rettung" })
-ScanTab:Slider({
-	Title = "Stuck-Tempo",
-	Desc = "Studs pro Sekunde – darunter gilt es als festgefahren",
-	Step = 0.5,
-	Value = { Min = 1, Max = 8, Default = CONFIG.StuckSpeed },
-	Callback = function(value)
-		CONFIG.StuckSpeed = tonumber(value) or CONFIG.StuckSpeed
-	end,
-})
-ScanTab:Slider({
-	Title = "Stuck-Zeit",
-	Desc = "Sekunden ohne Bewegung, bevor zurückgesetzt wird",
-	Step = 0.1,
-	Value = { Min = 1, Max = 6, Default = CONFIG.StuckTime },
-	Callback = function(value)
-		CONFIG.StuckTime = tonumber(value) or CONFIG.StuckTime
-	end,
-})
-ScanTab:Slider({
-	Title = "Rückwärts-Zeit",
-	Desc = "Sekunden",
-	Step = 0.1,
-	Value = { Min = 0.5, Max = 3, Default = CONFIG.ReverseTime },
-	Callback = function(value)
-		CONFIG.ReverseTime = tonumber(value) or CONFIG.ReverseTime
-	end,
-})
-ScanTab:Slider({
-	Title = "Max. Fehlversuche",
-	Desc = "Danach pausiert die Farm",
-	Step = 1,
-	Value = { Min = 1, Max = 10, Default = CONFIG.MaxUnstickFails },
-	Callback = function(value)
-		CONFIG.MaxUnstickFails = math.floor((tonumber(value) or CONFIG.MaxUnstickFails) + 0.5)
-	end,
-})
-ScanTab:Section({ Title = "Navigation" })
-ScanTab:Toggle({
-	Title = "Pathfinding (Map)",
-	Desc = "Berechnet den Weg um Gebäude und Wasser",
-	Value = true,
-	Callback = function(on)
-		CONFIG.UsePathfinding = on
-		invalidateNavigation()
-	end,
-})
-ScanTab:Section({ Title = "Auto-Mount" })
-ScanTab:Toggle({
-	Title = "Automatisch aufsteigen",
-	Value = true,
-	Callback = function(on)
-		CONFIG.AutoMount = on
-	end,
-})
-ScanTab:Toggle({
-	Title = "Handy → Garage → Spawn klicken",
-	Value = true,
-	Callback = function(on)
-		CONFIG.AutoUiClick = on
-	end,
-})
-ScanTab:Slider({
-	Title = "Suchradius Roller",
-	Desc = "Studs",
-	Step = 5,
-	Value = { Min = 30, Max = 400, Default = CONFIG.MountSearchRange },
-	Callback = function(value)
-		CONFIG.MountSearchRange = tonumber(value) or CONFIG.MountSearchRange
-	end,
-})
-
 -- Tab "Diagnose"
 local DiagTab = Window:Tab({ Title = "Diagnose", Icon = "activity" })
 local DiagParagraph = DiagTab:Paragraph({ Title = "Was das Skript sieht", Desc = "Sammle Daten …" })
@@ -113,7 +11,7 @@ InfoTab:Paragraph({
 })
 InfoTab:Paragraph({
 	Title = "Routen, Map & Bremsen",
-	Desc = "Die 3 Routen starten dort, wo du gerade mit dem Roller stehst. „Kleine Runde“, „Große Runde“ und „Slalom“ sind feste Ziele; das Pathfinding berechnet zwischen ihnen den Weg um Gebäude und Wasser.\nDer Roller scannt die Fahrbahn in viele Richtungen, weicht Hindernissen aus und bremst rechtzeitig ab (Gas weg, dann S). Ist vorn alles dicht, setzt er zurück.\nDie erste Fahrt einer Vorgabe-Route wird gelernt: Kommt die Runde ohne Fehler durch, speichert das Skript die gefahrene Strecke (ProRidersRoutes.json) und nutzt sie ab dann als Route.\nEigene Route: „Aufzeichnung starten“, selbst fahren, nochmal drücken.",
+	Desc = "Die 3 Routen starten am Roller. Ihre Ziele sind nur Richtung und Entfernung; die Haltepunkte selbst kommen aus dem Pathfinding bzw. aus freien Korridoren (Raycast) und liegen deshalb wirklich auf Straßen und Wegen – nicht in Gebäuden oder im Wasser. Ist ein Ziel blockiert, wird es verkleinert oder auf eine freie Stelle gelegt.\nZwischen den Haltepunkten berechnet das Pathfinding den Weg um Gebäude und Wasser. Der Roller scannt die Fahrbahn, weicht Hindernissen aus und bremst rechtzeitig ab (Gas weg, dann S). Ist vorn alles dicht, setzt er zurück.\nDie erste Fahrt einer Vorgabe-Route wird gelernt: Kommt die Runde ohne Fehler durch, speichert das Skript die gefahrene Strecke (ProRidersRoutes.json) und nutzt sie ab dann als Route.\nEigene Route: „Aufzeichnung starten“, selbst fahren, nochmal drücken.",
 })
 InfoTab:Paragraph({
 	Title = "Gut zu wissen",
@@ -567,4 +465,83 @@ local function clickButton(button)
 		end)
 	end
 end
+
+local function tryUiFlow(now)
+	if not CONFIG.AutoUiClick then
+		return
+	end
+	if now - lastUiActionAt < 1.0 then
+		return
+	end
+
+	local spawnButton = findButton({ "spawn", "ausfahren", "losfahren", "scooter rufen", "roller rufen", "call scooter", "call vehicle" })
+	if spawnButton then
+		lastUiActionAt = now
+		clickButton(spawnButton)
+		return
+	end
+
+	local garageButton = findButton({ "garage" })
+	if garageButton then
+		lastUiActionAt = now
+		clickButton(garageButton)
+		return
+	end
+
+	local phoneButton = findButton({ "phone", "handy", "telefon", "smartphone", "mobile", "cellphone" })
+	if phoneButton then
+		lastUiActionAt = now
+		clickButton(phoneButton)
+	end
+end
+
+local function promptText(prompt)
+	local pieces = {
+		tostring(prompt.ActionText or ""),
+		tostring(prompt.ObjectText or ""),
+		tostring(prompt.Parent and prompt.Parent.Name or ""),
+	}
+	local model = prompt:FindFirstAncestorOfClass("Model")
+	if model then
+		table.insert(pieces, model.Name)
+	end
+	return string.lower(table.concat(pieces, " "))
+end
+
+local function modelMatches(a, b)
+	if not a or not b then
+		return false
+	end
+	if a == b then
+		return true
+	end
+	local ok, related = pcall(function()
+		return a:IsAncestorOf(b) or b:IsAncestorOf(a)
+	end)
+	return ok and related
+end
+
+local function refreshMountCache(now)
+	if now - mountCacheAt < CONFIG.MountCacheSeconds then
+		return
+	end
+	mountCacheAt = now
+	table.clear(cachedSeats)
+	table.clear(cachedPrompts)
+	table.clear(cachedScooters)
+
+	local character = localPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then
+		return
+	end
+	local origin = root.Position
+	local range = CONFIG.MountSearchRange
+
+	local ok, descendants = pcall(function()
+		return workspace:GetDescendants()
+	end)
+	if not ok then
+		return
+	end
 
