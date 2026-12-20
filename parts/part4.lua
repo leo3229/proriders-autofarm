@@ -1,3 +1,475 @@
+-- While a preset route is active, every driven stud is collected. If the loop
+-- finishes without a skipped waypoint, the collected line becomes the route.
+local function recordLearnedPoint(pos)
+	if not routeFollow or recording or usingStoredRoute() or #activeWaypoints == 0 then
+		return
+	end
+	if learnLastPos and flatDistance(pos, learnLastPos) < CONFIG.RecordSpacing then
+		return
+	end
+	if #learnBuffer >= 140 then
+		return
+	end
+	local point = snapPointToGround(pos.X, pos.Z, pos.Y) or Vector3.new(pos.X, pos.Y - 3, pos.Z)
+	table.insert(learnBuffer, point)
+	learnLastPos = pos
+end
+
+local function onRouteLoopCompleted()
+	if not routeFollow or recording or usingStoredRoute() then
+		return
+	end
+	if learnSkips > 0 or #learnBuffer < 4 then
+		learnBuffer = {}
+		learnLastPos = nil
+		learnSkips = 0
+		return
+	end
+	local learned = {}
+	for _, point in ipairs(learnBuffer) do
+		table.insert(learned, point)
+	end
+	routes[activeRouteIndex].learned = learned
+	saveRoutesToDisk()
+	waypointIndex = 1
+	rebuildActiveWaypoints()
+	notify("Route gelernt", string.format("%s: %d Punkte gespeichert – die Route kennt die Strecke jetzt.", currentRouteName(), #learned))
+end
+
+local function advanceWaypoint(skip)
+	local count = #activeWaypoints
+	if count == 0 then
+		waypointIndex = 1
+		return
+	end
+	local previous = waypointIndex
+	waypointIndex = (waypointIndex % count) + 1
+	if skip then
+		learnSkips += 1
+	end
+	waypointBestDist = math.huge
+	waypointStallTime = 0
+	lineDirty = true
+	invalidateNavigation()
+	if previous == count and waypointIndex == 1 and not skip then
+		onRouteLoopCompleted()
+	end
+end
+
+local function skipWaypoint()
+	advanceWaypoint(true)
+end
+
+local function routeStatusText()
+	local route = routes[activeRouteIndex]
+	local custom = route.points
+	if recording then
+		return string.format("%s · Aufzeichnung: %d Punkte", currentRouteName(), #custom)
+	end
+	local source = "Vorgabe"
+	if #custom >= 2 then
+		source = "eigene Route"
+	elseif #route.learned >= 2 then
+		source = "gelernte Route"
+	end
+	local count = #activeWaypoints
+	if count == 0 then
+		return string.format("%s · %s · wartet auf Roller", currentRouteName(), source)
+	end
+	return string.format("%s · %s · Wegpunkt %d/%d", currentRouteName(), source, waypointIndex, count)
+end
+
+local LINE_HEIGHT = 0.45
+local LINE_COLOR = Color3.fromRGB(0, 200, 255)
+local LINE_NEXT_COLOR = Color3.fromRGB(70, 255, 150)
+
+local function newLinePart(size, cframe, color, transparency)
+	local part = Instance.new("Part")
+	part.Name = "ProRidersRouteLinePart"
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Material = Enum.Material.Neon
+	part.Color = color
+	part.Transparency = transparency
+	part.Size = size
+	part.CFrame = cframe
+	part.Parent = routeFolder
+	return part
+end
+
+rebuildRouteLine = function()
+	lineDirty = false
+	if not routeFolder or not routeFolder.Parent then
+		routeFolder = Instance.new("Folder")
+		routeFolder.Name = "ProRidersRouteLine"
+		routeFolder.Parent = workspace
+	end
+	for _, child in ipairs(routeFolder:GetChildren()) do
+		child:Destroy()
+	end
+	if not showRouteLine then
+		return
+	end
+
+	local points = if recording then routes[activeRouteIndex].points else activeWaypoints
+	local count = #points
+	if count < 2 then
+		return
+	end
+
+	local closed = not recording
+	local segments = if closed then count else count - 1
+	for i = 1, segments do
+		local from = points[i]
+		local to = points[(i % count) + 1]
+		local a = from + Vector3.new(0, LINE_HEIGHT, 0)
+		local b = to + Vector3.new(0, LINE_HEIGHT, 0)
+		local delta = b - a
+		local length = delta.Magnitude
+		if length > 0.1 then
+			local mid = (a + b) * 0.5
+			local isNext = closed and i == waypointIndex
+			newLinePart(
+				Vector3.new(0.4, 0.4, length),
+				CFrame.lookAt(mid, mid + delta.Unit),
+				if isNext then LINE_NEXT_COLOR else LINE_COLOR,
+				if isNext then 0.1 else 0.4
+			)
+		end
+	end
+
+	if closed then
+		local target = points[waypointIndex]
+		if target then
+			newLinePart(Vector3.new(0.7, 16, 0.7), CFrame.new(target + Vector3.new(0, 8, 0)), LINE_NEXT_COLOR, 0.1)
+		end
+	end
+end
+
+local function stopRecordingUi()
+	if RecordButton then
+		pcall(function()
+			RecordButton:SetTitle("Aufzeichnung starten")
+		end)
+	end
+end
+
+toggleRecording = function()
+	if recording then
+		recording = false
+		recordFresh = false
+		recordLastPos = nil
+		stopRecordingUi()
+		local count = #routes[activeRouteIndex].points
+		if count >= 2 then
+			local saved = saveRoutesToDisk()
+			waypointIndex = 1
+			rebuildActiveWaypoints()
+			notify("Route gespeichert", string.format("%s: %d Punkte%s", currentRouteName(), count, if saved then " (Datei)" else " (nur diese Sitzung)"))
+		else
+			rebuildActiveWaypoints()
+			notify("Aufzeichnung beendet", "Zu wenig Punkte – die Route wurde nicht übernommen.")
+		end
+		restartRide()
+	else
+		recording = true
+		recordFresh = true
+		recordLastPos = nil
+		waypointIndex = 1
+		releaseMovementKeys()
+		activeSeat = nil
+		learnBuffer = {}
+		learnLastPos = nil
+		learnSkips = 0
+		invalidateNavigation()
+		if RecordButton then
+			pcall(function()
+				RecordButton:SetTitle("Aufzeichnung stoppen")
+			end)
+		end
+		notify("Aufzeichnung läuft", "Fahre selbst mit dem Roller. Nochmal drücken beendet die Aufzeichnung.")
+	end
+	lineDirty = true
+end
+
+selectRoute = function(choice)
+	local index = nil
+	for i, preset in ipairs(PRESET_ROUTES) do
+		if preset.name == choice then
+			index = i
+			break
+		end
+	end
+	if not index or index == activeRouteIndex then
+		return
+	end
+	if recording then
+		recording = false
+		recordFresh = false
+		recordLastPos = nil
+		stopRecordingUi()
+	end
+	activeRouteIndex = index
+	waypointIndex = 1
+	routeAnchor = nil
+	lastChosenOffset = 0
+	boxedStreak = 0
+	skipStreak = 0
+	unstickCount = 0
+	stuckTimer = 0
+	rebuildActiveWaypoints()
+	notify("Route gewechselt", currentRouteName())
+end
+
+clearActiveRoute = function()
+	if recording then
+		recording = false
+		recordFresh = false
+		recordLastPos = nil
+		stopRecordingUi()
+	end
+	routes[activeRouteIndex].points = {}
+	routes[activeRouteIndex].learned = {}
+	routeAnchor = nil
+	waypointIndex = 1
+	rebuildActiveWaypoints()
+	saveRoutesToDisk()
+	notify("Route gelöscht", currentRouteName() .. " nutzt wieder die Vorgabe.")
+end
+
+local function updateRecording(now)
+	if not recording then
+		return
+	end
+	local ride = getRide()
+	if not ride then
+		return
+	end
+	local pos = ride.root.Position
+	if recordLastPos then
+		local flat = Vector3.new(pos.X - recordLastPos.X, 0, pos.Z - recordLastPos.Z)
+		if flat.Magnitude < CONFIG.RecordSpacing then
+			return
+		end
+	end
+	local point = snapPointToGround(pos.X, pos.Z, pos.Y) or pos
+	if recordFresh then
+		routes[activeRouteIndex].points = {}
+		recordFresh = false
+	end
+	table.insert(routes[activeRouteIndex].points, point)
+	recordLastPos = pos
+	lineDirty = true
+end
+
+local requestPath
+
+-- Asks PathfindingService for a walking path from the scooter to the stop. The
+-- pathfinder builds a navmesh from the real map, so the path goes around
+-- buildings, walls and water. Runs in the background; on failure the stop is
+-- approached directly and the request is retried a bit later.
+requestPath = function(ride, stop, stopIdx)
+	if navComputing or not CONFIG.UsePathfinding then
+		return
+	end
+	navComputing = true
+	local startPos = ride.root.Position
+	local generation = navGeneration
+	task.spawn(function()
+		local ok, result = pcall(function()
+			local path = PathfindingService:CreatePath({
+				AgentRadius = CONFIG.PathAgentRadius,
+				AgentHeight = CONFIG.PathAgentHeight,
+				AgentCanJump = false,
+				WaypointSpacing = CONFIG.PathSpacing,
+			})
+			path:ComputeAsync(startPos, stop)
+			if path.Status ~= Enum.PathStatus.Success then
+				return nil
+			end
+			local list = {}
+			local waypoints = path:GetWaypoints()
+			for index = 2, #waypoints do
+				table.insert(list, waypoints[index].Position)
+			end
+			if #list == 0 then
+				table.insert(list, stop)
+			end
+			return list
+		end)
+		navComputing = false
+		if generation ~= navGeneration or waypointIndex ~= stopIdx then
+			return -- the route moved on while the pathfinder was working
+		end
+		if ok and type(result) == "table" then
+			navPath = result
+			navIndex = 1
+			navPathFor = stopIdx
+			navIndexAt = os.clock()
+			navRetryAt = os.clock() + 0.4
+		else
+			navPath = {}
+			navIndex = 1
+			navPathFor = stopIdx
+			navRetryAt = os.clock() + 2.5
+		end
+	end)
+end
+
+-- Follows the computed path to the current stop and returns the point the
+-- scooter should drive toward this tick (path point or stop itself).
+local function updateNavigation(now, dt, ride)
+	local count = #activeWaypoints
+	if count == 0 then
+		return nil
+	end
+	if waypointIndex < 1 or waypointIndex > count then
+		waypointIndex = ((math.max(waypointIndex, 1) - 1) % count) + 1
+		invalidateNavigation()
+	end
+	local pos = ride.root.Position
+	local stop = activeWaypoints[waypointIndex]
+	local distToStop = flatDistance(pos, stop)
+
+	if distToStop <= CONFIG.WaypointRadius then
+		advanceWaypoint(false)
+		stop = activeWaypoints[waypointIndex]
+		distToStop = flatDistance(pos, stop)
+	end
+
+	if distToStop < waypointBestDist - 0.5 then
+		waypointBestDist = distToStop
+		waypointStallTime = 0
+	else
+		waypointBestDist = math.min(waypointBestDist, distToStop)
+		waypointStallTime += dt
+		if waypointStallTime >= CONFIG.WaypointTimeout then
+			skipWaypoint()
+			stop = activeWaypoints[waypointIndex]
+		end
+	end
+
+	if CONFIG.UsePathfinding and navPathFor == waypointIndex and navIndex <= #navPath then
+		while navIndex <= #navPath do
+			local wp = navPath[navIndex]
+			if flatDistance(pos, wp) <= CONFIG.PathWaypointRadius then
+				navIndex += 1
+				navIndexAt = now
+			else
+				break
+			end
+		end
+		if navIndex <= #navPath and now - navIndexAt > CONFIG.PathWaypointTimeout then
+			navIndex += 1
+			navIndexAt = now
+		end
+		if navIndex <= #navPath then
+			return navPath[navIndex]
+		end
+		navPath = {}
+		navIndex = 1
+		navPathFor = nil
+		navRetryAt = math.min(navRetryAt, now + 0.3)
+	end
+
+	if CONFIG.UsePathfinding and not navComputing and now >= navRetryAt then
+		requestPath(ride, stop, waypointIndex)
+	end
+	return stop
+end
+
+loadRoutesFromDisk()
+rebuildActiveWaypoints()
+
+-- Steering probe ---------------------------------------------------------------
+
+local function resetProbe(now, travelYaw)
+	probe.active = true
+	probe.startTime = now
+	probe.camStart = camYaw
+	probe.travelStart = travelYaw
+	probe.quietWindows = 0
+end
+
+local function updateProbe(speed, travelYaw, now)
+	if steerOverride ~= "auto" or steerMode ~= "unknown" or not probe.active then
+		return
+	end
+	if now - probe.startTime < CONFIG.ProbeWindow then
+		return
+	end
+
+	local camDelta = wrapAngle(camYaw - probe.camStart)
+	local travelDelta = wrapAngle(travelYaw - probe.travelStart)
+
+	if speed > 6 and math.abs(camDelta) >= math.rad(CONFIG.ProbeCamTurn) then
+		if math.abs(travelDelta) >= math.rad(5) and signOf(travelDelta) == signOf(camDelta) then
+			-- The scooter turned with the camera, so camera steering works.
+			steerMode = "camera"
+		elseif math.abs(travelDelta) < math.rad(2.5) then
+			probe.quietWindows += 1
+			if probe.quietWindows >= CONFIG.ProbeQuietLimit then
+				-- Camera turned, scooter did not: it must use A/D steering.
+				steerMode = "keys"
+			end
+		else
+			probe.quietWindows = 0
+		end
+	end
+
+	probe.startTime = now
+	probe.camStart = camYaw
+	probe.travelStart = travelYaw
+end
+
+-- Auto farm logic --------------------------------------------------------------
+
+local function startReverse(now)
+	reverseUntil = now + CONFIG.ReverseTime
+	stuckTimer = 0
+	setKey(CONFIG.ThrottleKey, false)
+	setKey(CONFIG.LeftKey, false)
+	setKey(CONFIG.RightKey, false)
+	setKey(CONFIG.BrakeKey, true)
+end
+
+local function tick(dt, now)
+	-- Recording: the player drives, the script only collects waypoints.
+	if recording then
+		updateRecording(now)
+		releaseMovementKeys()
+		activeSeat = nil
+		setStatus("Zeichne Route auf – fahre selbst", "warn")
+		setMode("Lenkung: –   Aufzeichnung")
+		return
+	end
+
+	if not farmOn then
+		return
+	end
+
+	local ride = getRide()
+
+	if not ride then
+		-- On foot or dead: clear the riding session and try to get back on the scooter.
+		if rideSession then
+			rideSession = false
+			releaseMovementKeys()
+			activeSeat = nil
+			reverseUntil = 0
+			stuckTimer = 0
+			unstickCount = 0
+			skipStreak = 0
+			boxedStreak = 0
+			goodMovingTime = 0
+			steerMode = "unknown"
+			probe.active = false
+		end
+		pausedStuck = false
+		releaseMovementKeys()
 
 		if CONFIG.AutoMount then
 			setStatus("Suche Roller …", "info")
@@ -23,14 +495,19 @@
 		goodMovingTime = 0
 		lastTurnSign = 0
 		steerMode = if steerOverride == "auto" then "unknown" else steerOverride
-		goalYaw = startYaw
 		desiredYaw = startYaw
 		camYaw = startYaw
+		lastChosenYaw = startYaw
+		lastChosenOffset = 0
 		probe.active = false
 		lastScanAt = 0
+		learnBuffer = {}
+		learnLastPos = nil
+		learnSkips = 0
+		invalidateNavigation()
 		buildScanFilter(ride)
 		-- A preset route starts where the scooter currently is and faces.
-		if routeFollow and #routes[activeRouteIndex].points < 2 then
+		if routeFollow and not usingStoredRoute() then
 			routeAnchor = { pos = ride.root.Position, yaw = startYaw }
 			waypointIndex = 1
 			rebuildActiveWaypoints()
@@ -50,7 +527,10 @@
 	-- Reverse phase after getting stuck.
 	if reverseUntil > 0 then
 		if now < reverseUntil then
+			setKey(CONFIG.ThrottleKey, false)
 			setKey(CONFIG.BrakeKey, true)
+			setKey(CONFIG.LeftKey, false)
+			setKey(CONFIG.RightKey, false)
 			driveThrottle = -1
 			driveSteer = 0
 			setStatus("Festgefahren – setze zurück", "warn")
@@ -59,16 +539,8 @@
 		reverseUntil = 0
 		setKey(CONFIG.BrakeKey, false)
 		stuckTimer = 0
-		goalYaw = pickEscapeYaw(ride, travelYaw)
-		if routeFollow and #activeWaypoints > 0 then
-			local wp = activeWaypoints[waypointIndex]
-			if wp then
-				local flatToWp = Vector3.new(wp.X - ride.root.Position.X, 0, wp.Z - ride.root.Position.Z)
-				if flatToWp.Magnitude > 1 then
-					goalYaw = yawFromDir(flatToWp)
-				end
-			end
-		end
+		lastChosenYaw = travelYaw
+		lastChosenOffset = 0
 		desiredYaw = travelYaw
 		resetProbe(now, travelYaw)
 		lastScanAt = 0
@@ -79,530 +551,3 @@
 	end
 	updateProbe(speed, travelYaw, now)
 
-	-- Keep the preset route anchored near the rider; re-anchor when far away.
-	if routeFollow and #routes[activeRouteIndex].points < 2 then
-		if not routeAnchor then
-			routeAnchor = { pos = ride.root.Position, yaw = travelYaw }
-			waypointIndex = 1
-			rebuildActiveWaypoints()
-		elseif Vector3.new(ride.root.Position.X - routeAnchor.pos.X, 0, ride.root.Position.Z - routeAnchor.pos.Z).Magnitude > 420 then
-			routeAnchor = { pos = ride.root.Position, yaw = travelYaw }
-			waypointIndex = 1
-			rebuildActiveWaypoints()
-		end
-	elseif #routes[activeRouteIndex].points >= 2 and #activeWaypoints ~= #routes[activeRouteIndex].points then
-		rebuildActiveWaypoints()
-	end
-
-	-- Pick the heading for this tick.
-	local routeTarget = nil
-	if routeFollow and #activeWaypoints > 0 then
-		if waypointIndex > #activeWaypoints then
-			waypointIndex = 1
-		end
-		routeTarget = activeWaypoints[waypointIndex]
-		local flatToTarget = Vector3.new(routeTarget.X - ride.root.Position.X, 0, routeTarget.Z - ride.root.Position.Z)
-		local targetDist = flatToTarget.Magnitude
-		if targetDist <= CONFIG.WaypointRadius then
-			advanceWaypoint()
-			routeTarget = activeWaypoints[waypointIndex]
-			flatToTarget = Vector3.new(routeTarget.X - ride.root.Position.X, 0, routeTarget.Z - ride.root.Position.Z)
-			targetDist = flatToTarget.Magnitude
-		end
-		if targetDist > 0.5 then
-			goalYaw = yawFromDir(flatToTarget)
-		end
-		if targetDist < waypointBestDist - 0.5 then
-			waypointBestDist = targetDist
-			waypointStallTime = 0
-		else
-			waypointStallTime += dt
-			if waypointStallTime >= CONFIG.WaypointTimeout then
-				advanceWaypoint()
-			end
-		end
-	else
-		-- No route active: gentle wander so long straights do not end at the next wall every time.
-		goalYaw = wrapAngle(goalYaw + CONFIG.WanderDirection * math.rad(CONFIG.WanderDrift) * dt)
-	end
-
-	-- Look ahead and steer around obstacles.
-	if now - lastScanAt >= CONFIG.ScanInterval then
-		lastScanAt = now
-		local scanYaw = if speed > 4 then travelYaw else goalYaw
-		local origin = ride.root.Position + Vector3.new(0, CONFIG.ScanLift, 0)
-		local forwardClear = clearance(origin, scanYaw)
-
-		if forwardClear < CONFIG.ObstacleDistance then
-			local bestOffset = 0
-			local bestClearance = forwardClear
-			local bestScore = forwardClear
-			for _, offset in ipairs(SCAN_OFFSETS) do
-				local clear = clearance(origin, scanYaw + math.rad(offset))
-				local score = clear - math.abs(offset) * CONFIG.AnglePenalty
-				if lastTurnSign ~= 0 and offset * lastTurnSign > 0 then
-					score += 3 -- hysteresis: keep turning to the same side
-				end
-				if score > bestScore then
-					bestScore = score
-					bestOffset = offset
-					bestClearance = clear
-				end
-			end
-
-			if bestClearance < CONFIG.BoxedInDistance then
-				boxedStreak += 1
-				startReverse(now)
-				if boxedStreak >= 2 and routeFollow and #activeWaypoints > 1 then
-					advanceWaypoint()
-					boxedStreak = 0
-					setStatus("Eingeklemmt – nächster Wegpunkt", "warn")
-				else
-					setStatus("Eingeklemmt – setze zurück", "warn")
-				end
-				return
-			end
-
-			if bestOffset ~= 0 then
-				goalYaw = wrapAngle(scanYaw + math.rad(bestOffset))
-				lastTurnSign = signOf(bestOffset)
-			end
-		end
-	end
-
-	-- Smooth the heading actually used for steering and camera.
-	local maxYawStep = math.rad(CONFIG.TurnSpeed) * dt
-	local yawDiff = wrapAngle(goalYaw - desiredYaw)
-	desiredYaw = wrapAngle(desiredYaw + math.clamp(yawDiff, -maxYawStep, maxYawStep))
-
-	-- Throttle.
-	setKey(CONFIG.ThrottleKey, true)
-	setKey(CONFIG.BrakeKey, false)
-
-	-- A/D steering only when the camera probe showed the scooter ignores the camera.
-	driveThrottle = 1
-	driveSteer = 0
-	if steerMode == "keys" then
-		local errorYaw = wrapAngle(desiredYaw - travelYaw)
-		if errorYaw > math.rad(CONFIG.KeySteerDeadzone) then
-			setKey(CONFIG.LeftKey, true)
-			setKey(CONFIG.RightKey, false)
-			driveSteer = -1
-		elseif errorYaw < -math.rad(CONFIG.KeySteerDeadzone) then
-			setKey(CONFIG.LeftKey, false)
-			setKey(CONFIG.RightKey, true)
-			driveSteer = 1
-		else
-			setKey(CONFIG.LeftKey, false)
-			setKey(CONFIG.RightKey, false)
-		end
-	else
-		setKey(CONFIG.LeftKey, false)
-		setKey(CONFIG.RightKey, false)
-	end
-
-	-- Stuck detection and recovery.
-	if speed < CONFIG.StuckSpeed then
-		stuckTimer += dt
-		goodMovingTime = 0
-	else
-		goodMovingTime += dt
-		if goodMovingTime > 2 then
-			unstickCount = 0
-			skipStreak = 0
-			boxedStreak = 0
-		end
-		stuckTimer = math.max(0, stuckTimer - dt * 2)
-	end
-
-	if stuckTimer >= CONFIG.StuckTime then
-		unstickCount += 1
-		if steerMode == "unknown" then
-			-- Camera steering never showed up before the first stall: try A/D.
-			steerMode = "keys"
-		end
-		if routeFollow and #activeWaypoints > 1 and unstickCount == 2 and skipStreak < 3 then
-			-- Stuck twice on the way to this waypoint: try the next one first.
-			skipStreak += 1
-			advanceWaypoint()
-			unstickCount = 0
-			startReverse(now)
-			setStatus("Festgefahren – nächster Wegpunkt", "warn")
-			return
-		end
-		if unstickCount > CONFIG.MaxUnstickFails then
-			pausedStuck = true
-			releaseMovementKeys()
-			setStatus("Festgefahren – bitte Roller neu setzen", "error")
-			notify("Festgefahren", "Der Roller steckt fest. Setz ihn neu oder drücke im Farm-Tab 'Fahrt neu starten'.")
-			return
-		end
-		startReverse(now)
-		setStatus("Festgefahren – setze zurück", "warn")
-		return
-	end
-
-	local modeTextValue = "wird geprüft"
-	if steerMode == "camera" then
-		modeTextValue = "Kamera"
-	elseif steerMode == "keys" then
-		modeTextValue = "A/D"
-	end
-	setMode("Lenkung: " .. modeTextValue .. "   Tempo: " .. string.format("%.0f", speed) .. " stud/s")
-	if routeFollow and routeTarget then
-		setStatus(string.format("Fahre · %s · Wegpunkt %d/%d", currentRouteName(), waypointIndex, #activeWaypoints), "ok")
-	else
-		setStatus("Fahre (frei)", "ok")
-	end
-end
-
--- Camera follow ----------------------------------------------------------------
-
-local RENDER_NAME = "ProRidersAutoFarmCamera"
-
-local function onRenderStep(dt)
-	if not farmOn or pausedStuck or scriptStopped or recording then
-		return
-	end
-	local ride = getRide()
-	if not ride then
-		return
-	end
-	local cam = workspace.CurrentCamera
-	if not cam then
-		return
-	end
-
-	local maxCamStep = math.rad(CONFIG.CameraTurnSpeed) * dt
-	local camDiff = wrapAngle(desiredYaw - camYaw)
-	camYaw = wrapAngle(camYaw + math.clamp(camDiff, -maxCamStep, maxCamStep))
-
-	local dir = dirFromYaw(camYaw)
-	local focus = ride.root.Position + Vector3.new(0, 1.5, 0)
-	local camPos = focus - dir * CONFIG.CameraDistance + Vector3.new(0, CONFIG.CameraHeight, 0)
-	local pitch = math.rad(CONFIG.CameraPitch)
-	local lookDir = dir * math.cos(pitch) + Vector3.new(0, math.sin(pitch), 0)
-	cam.CFrame = CFrame.lookAt(camPos, camPos + lookDir)
-
-	if CONFIG.DirectSeatDrive then
-		writeSeatDrive(ride.seat, driveThrottle, driveSteer)
-	end
-end
-
-RunService:BindToRenderStep(RENDER_NAME, Enum.RenderPriority.Camera.Value + 1, onRenderStep)
-
--- Toggle, Status, Konto ---------------------------------------------------------
-
-applyFarmState = function(state)
-	state = state and true or false
-	if farmOn == state then
-		return
-	end
-	farmOn = state
-	rideSession = false
-	pausedStuck = false
-	reverseUntil = 0
-	stuckTimer = 0
-	unstickCount = 0
-	skipStreak = 0
-	boxedStreak = 0
-	goodMovingTime = 0
-	steerMode = "unknown"
-	probe.active = false
-	waypointStallTime = 0
-	waypointBestDist = math.huge
-	releaseMovementKeys()
-	activeSeat = nil
-
-	if farmOn then
-		setStatus("Auto Farm an", "ok")
-		notify("ProRiders Auto Farm", "Auto Farm ist an.")
-	else
-		setStatus("Aus", "info")
-		setMode("Lenkung: –")
-		notify("ProRiders Auto Farm", "Auto Farm ist aus.")
-	end
-end
-
-restartRide = function()
-	releaseMovementKeys()
-	activeSeat = nil
-	rideSession = false
-	pausedStuck = false
-	reverseUntil = 0
-	stuckTimer = 0
-	unstickCount = 0
-	skipStreak = 0
-	boxedStreak = 0
-	goodMovingTime = 0
-	waypointStallTime = 0
-	waypointBestDist = math.huge
-	probe.active = false
-	steerMode = "unknown"
-	setStatus("Fahrt neu gestartet", "info")
-end
-
-local function refreshMoney(now)
-	if moneyValue and moneyValue.Parent then
-		moneyText = tostring(moneyValue.Value)
-		return
-	end
-	if now < lastMoneyRefresh then
-		return
-	end
-	lastMoneyRefresh = now + 2
-	moneyValue = nil
-	moneyText = "–"
-
-	local containers = { localPlayer }
-	local leaderstats = localPlayer:FindFirstChild("leaderstats")
-	if leaderstats then
-		table.insert(containers, 1, leaderstats)
-	end
-	local patterns = { "cash", "money", "geld", "dollar", "balance", "coins", "wallet", "bank" }
-
-	for _, container in ipairs(containers) do
-		for _, child in ipairs(container:GetChildren()) do
-			if child:IsA("ValueBase") then
-				local name = string.lower(child.Name)
-				for _, pattern in ipairs(patterns) do
-					if string.find(name, pattern, 1, true) then
-						moneyValue = child
-						moneyText = tostring(child.Value)
-						return
-					end
-				end
-			end
-		end
-	end
-end
-
-toggleFarm = function()
-	if scriptStopped then
-		return
-	end
-	local target = not farmOn
-	pcall(function()
-		if FarmToggle and type(FarmToggle.Set) == "function" then
-			FarmToggle:Set(target)
-		end
-	end)
-	applyFarmState(target)
-end
-
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
-	if gameProcessed or scriptStopped then
-		return
-	end
-	if input.KeyCode == CONFIG.ToggleKey then
-		toggleFarm()
-	end
-end)
-
-local function visibleButtonList()
-	local list = {}
-	local seen = {}
-	local roots = {}
-	local playerGui = localPlayer:FindFirstChild("PlayerGui")
-	if playerGui then
-		table.insert(roots, playerGui)
-	end
-	if guiParent and guiParent ~= playerGui then
-		table.insert(roots, guiParent)
-	end
-	for _, root in ipairs(roots) do
-		local ok, descendants = pcall(function()
-			return root:GetDescendants()
-		end)
-		if ok then
-			for _, descendant in ipairs(descendants) do
-				if #list >= 8 then
-					break
-				end
-				if descendant:IsA("GuiButton") and not isOwnInterface(descendant) and isButtonVisible(descendant) then
-					local label = tostring(descendant.Name)
-					if descendant:IsA("TextButton") then
-						local text = tostring(descendant.Text)
-						if text ~= "" and string.lower(text) ~= string.lower(label) then
-							label = label .. " \"" .. text .. "\""
-						end
-					end
-					if not seen[label] then
-						seen[label] = true
-						table.insert(list, label)
-					end
-				end
-			end
-		end
-	end
-	return list
-end
-
-local function buildDiagnostics()
-	local lines = {}
-	table.insert(lines, "Status: " .. statusText)
-	table.insert(lines, "Hinweis: " .. tostring(mountNote))
-	table.insert(lines, "Route: " .. routeStatusText())
-
-	local character = localPlayer.Character
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if humanoid then
-		local seat = humanoid.SeatPart
-		table.insert(
-			lines,
-			"Sitzt: "
-				.. (humanoid.Sit and "ja" or "nein")
-				.. " · Sitz: "
-				.. (seat and (seat.ClassName .. " \"" .. seat.Name .. "\"") or "keins")
-		)
-	else
-		table.insert(lines, "Sitzt: kein Charakter")
-	end
-	table.insert(
-		lines,
-		string.format(
-			"Gefunden: %d Sitze · %d Roller-Modelle · %d Prompts · Tasten: %s",
-			#cachedSeats,
-			#cachedScooters,
-			#cachedPrompts,
-			canInput and "ok" or "nicht verfügbar"
-		)
-	)
-
-	local sortedPrompts = {}
-	for _, entry in ipairs(cachedPrompts) do
-		table.insert(sortedPrompts, entry)
-	end
-	table.sort(sortedPrompts, function(a, b)
-		return (a.dist or 0) < (b.dist or 0)
-	end)
-	for index = 1, math.min(3, #sortedPrompts) do
-		local entry = sortedPrompts[index]
-		local info = entry.prompt
-		local action = tostring(info.ActionText or "")
-		local object = tostring(info.ObjectText or "")
-		local label = action
-		if object ~= "" then
-			label = label .. " / " .. object
-		end
-		if label == "" or label == " / " then
-			label = "<ohne Text>"
-		end
-		table.insert(lines, string.format("Prompt %d: %s (%d studs)", index, string.sub(label, 1, 34), math.floor(entry.dist or 0)))
-	end
-
-	local buttons = visibleButtonList()
-	if #buttons > 0 then
-		table.insert(lines, "Buttons: " .. string.sub(table.concat(buttons, " | "), 1, 220))
-	else
-		table.insert(lines, "Buttons: keine sichtbaren gefunden")
-	end
-	return table.concat(lines, "\n")
-end
-
-local lastStatusShown = nil
-local lastDriveShown = nil
-local lastErrorNotified = nil
-local lastDiagShown = nil
-local lastDiagAt = 0
-local lastRouteShown = nil
-
-task.spawn(function()
-	while not scriptStopped do
-		task.wait(0.2)
-		local now = os.clock()
-		refreshMoney(now)
-
-		if lineDirty then
-			pcall(rebuildRouteLine)
-		end
-
-		local routeContent = routeStatusText()
-		if routeContent ~= lastRouteShown then
-			lastRouteShown = routeContent
-			pcall(function()
-				RouteInfo:SetDesc(routeContent)
-			end)
-		end
-
-		if now - lastDiagAt >= 0.6 then
-			lastDiagAt = now
-			local ok, content = pcall(buildDiagnostics)
-			if ok and content ~= lastDiagShown then
-				lastDiagShown = content
-				pcall(function()
-					DiagParagraph:SetDesc(content)
-				end)
-			end
-		end
-
-		if statusText ~= lastStatusShown then
-			lastStatusShown = statusText
-			pcall(function()
-				StatusParagraph:SetDesc(statusText)
-			end)
-		end
-		local driveContent = modeText .. "\nKonto: " .. moneyText
-		if driveContent ~= lastDriveShown then
-			lastDriveShown = driveContent
-			pcall(function()
-				DriveParagraph:SetDesc(driveContent)
-			end)
-		end
-
-		if statusKind == "error" and statusText ~= lastErrorNotified then
-			lastErrorNotified = statusText
-			notify("ProRiders Auto Farm", statusText)
-		elseif statusKind ~= "error" then
-			lastErrorNotified = nil
-		end
-	end
-end)
-
-task.spawn(function()
-	local last = os.clock()
-	while not scriptStopped do
-		task.wait(0.05)
-		local now = os.clock()
-		local dt = now - last
-		last = now
-		local ok, err = xpcall(function()
-			tick(dt, now)
-		end, debug.traceback)
-		if not ok then
-			local message = tostring(err)
-			if #message > 160 then
-				message = string.sub(message, 1, 160) .. " …"
-			end
-			setStatus("Fehler: " .. message, "error")
-			releaseMovementKeys()
-			task.wait(1)
-		end
-	end
-end)
-
-stopScript = function()
-	if scriptStopped then
-		return
-	end
-	scriptStopped = true
-	farmOn = false
-	recording = false
-	releaseMovementKeys()
-	pcall(function()
-		RunService:UnbindFromRenderStep(RENDER_NAME)
-	end)
-	pcall(function()
-		if routeFolder then
-			routeFolder:Destroy()
-			routeFolder = nil
-		end
-	end)
-	pcall(function()
-		Window:Destroy()
-	end)
-end
-
-executorEnv.ProRidersAutoFarmStop = stopScript
-
-setStatus("Suche Roller …", "info")

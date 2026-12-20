@@ -1,3 +1,180 @@
+local function tryUiFlow(now)
+	if not CONFIG.AutoUiClick then
+		return
+	end
+	if now - lastUiActionAt < 1.0 then
+		return
+	end
+
+	local spawnButton = findButton({ "spawn", "ausfahren", "losfahren", "scooter rufen", "roller rufen", "call scooter", "call vehicle" })
+	if spawnButton then
+		lastUiActionAt = now
+		clickButton(spawnButton)
+		return
+	end
+
+	local garageButton = findButton({ "garage" })
+	if garageButton then
+		lastUiActionAt = now
+		clickButton(garageButton)
+		return
+	end
+
+	local phoneButton = findButton({ "phone", "handy", "telefon", "smartphone", "mobile", "cellphone" })
+	if phoneButton then
+		lastUiActionAt = now
+		clickButton(phoneButton)
+	end
+end
+
+local function promptText(prompt)
+	local pieces = {
+		tostring(prompt.ActionText or ""),
+		tostring(prompt.ObjectText or ""),
+		tostring(prompt.Parent and prompt.Parent.Name or ""),
+	}
+	local model = prompt:FindFirstAncestorOfClass("Model")
+	if model then
+		table.insert(pieces, model.Name)
+	end
+	return string.lower(table.concat(pieces, " "))
+end
+
+local function modelMatches(a, b)
+	if not a or not b then
+		return false
+	end
+	if a == b then
+		return true
+	end
+	local ok, related = pcall(function()
+		return a:IsAncestorOf(b) or b:IsAncestorOf(a)
+	end)
+	return ok and related
+end
+
+local function refreshMountCache(now)
+	if now - mountCacheAt < CONFIG.MountCacheSeconds then
+		return
+	end
+	mountCacheAt = now
+	table.clear(cachedSeats)
+	table.clear(cachedPrompts)
+	table.clear(cachedScooters)
+
+	local character = localPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then
+		return
+	end
+	local origin = root.Position
+	local range = CONFIG.MountSearchRange
+
+	local ok, descendants = pcall(function()
+		return workspace:GetDescendants()
+	end)
+	if not ok then
+		return
+	end
+
+	for _, instance in ipairs(descendants) do
+		local class = instance.ClassName
+		if class == "VehicleSeat" or class == "Seat" then
+			local dist = (instance.Position - origin).Magnitude
+			if dist <= range then
+				table.insert(cachedSeats, {
+					instance = instance,
+					pos = instance.Position,
+					dist = dist,
+					model = instance:FindFirstAncestorOfClass("Model"),
+				})
+			end
+		elseif class == "ProximityPrompt" then
+			local pos = promptPosition(instance)
+			if pos then
+				local dist = (pos - origin).Magnitude
+				if dist <= range then
+					table.insert(cachedPrompts, {
+						prompt = instance,
+						pos = pos,
+						dist = dist,
+						text = promptText(instance),
+						model = instance:FindFirstAncestorOfClass("Model"),
+					})
+				end
+			end
+		elseif class == "Model" then
+			if matchesAny(string.lower(instance.Name), SCOOTER_WORDS) then
+				local part = instance.PrimaryPart
+				if not part then
+					for _, child in ipairs(instance:GetChildren()) do
+						if child:IsA("BasePart") then
+							part = child
+							break
+						end
+					end
+				end
+				if not part then
+					part = instance:FindFirstChildWhichIsA("BasePart", true)
+				end
+				if part then
+					local dist = (part.Position - origin).Magnitude
+					if dist <= range then
+						table.insert(cachedScooters, {
+							model = instance,
+							part = part,
+							pos = part.Position,
+							dist = dist,
+						})
+					end
+				end
+			end
+		end
+	end
+end
+
+local function pickMountTarget(origin)
+	local targets = {}
+
+	local function findByKey(key)
+		for _, target in ipairs(targets) do
+			if target.key == key then
+				return target
+			end
+		end
+		return nil
+	end
+
+	-- 1) Seats are the most reliable way to mount.
+	for _, entry in ipairs(cachedSeats) do
+		local key = entry.model or entry.instance
+		local target = findByKey(key)
+		if not target then
+			target = { key = key, model = entry.model, pos = entry.pos, dist = entry.dist }
+			table.insert(targets, target)
+		end
+		if target.seat == nil or entry.dist < target.dist then
+			target.seat = entry.instance
+			target.pos = entry.pos
+			target.dist = entry.dist
+		end
+	end
+
+	-- 2) Scooter models: walk to them, click them and press E even without a seat class.
+	for _, entry in ipairs(cachedScooters) do
+		local target = findByKey(entry.model)
+		if not target then
+			target = { key = entry.model, model = entry.model, pos = entry.pos, dist = entry.dist, part = entry.part }
+			table.insert(targets, target)
+		end
+		if not target.part then
+			target.part = entry.part
+		end
+		if not target.seat and not target.prompt and entry.dist < target.dist then
+			target.pos = entry.pos
+			target.dist = entry.dist
+		end
+	end
 
 	-- 3) Ride prompts: attach them to the matching target or make them their own target.
 	for _, entry in ipairs(cachedPrompts) do
@@ -189,12 +366,13 @@ end
 
 local ROUTE_FILE = "ProRidersRoutes.json"
 
--- routes[i].points holds recorded waypoints. Without recorded points the preset
--- of the route is used, built around the position where the route starts.
+-- routes[i].points holds recorded waypoints, routes[i].learned holds a route the
+-- script learned itself by driving a preset once without mistakes. Without both
+-- the preset of the route is used, built around the position where the route starts.
 local routes = {
-	{ points = {} },
-	{ points = {} },
-	{ points = {} },
+	{ points = {}, learned = {} },
+	{ points = {}, learned = {} },
+	{ points = {}, learned = {} },
 }
 local activeRouteIndex = 1
 local routeAnchor = nil -- { pos = Vector3, yaw = number }
@@ -207,8 +385,33 @@ local recordFresh = false
 local recordLastPos = nil
 local routeFolder = nil
 
+-- Map memory and navigation state.
+local learnBuffer = {}
+local learnLastPos = nil
+local learnSkips = 0
+local navPath = {}
+local navIndex = 1
+local navPathFor = nil
+local navComputing = false
+local navGeneration = 0
+local navRetryAt = 0
+local navIndexAt = 0
+
 local function currentRouteName()
 	return PRESET_ROUTES[activeRouteIndex].name
+end
+
+local function parsePointList(list)
+	local points = {}
+	if type(list) ~= "table" then
+		return points
+	end
+	for _, pt in ipairs(list) do
+		if type(pt) == "table" and tonumber(pt[1]) and tonumber(pt[2]) and tonumber(pt[3]) then
+			table.insert(points, Vector3.new(pt[1], pt[2], pt[3]))
+		end
+	end
+	return points
 end
 
 local function loadRoutesFromDisk()
@@ -232,13 +435,14 @@ local function loadRoutesFromDisk()
 	for index = 1, #routes do
 		local entry = data[tostring(index)] or data[index]
 		if type(entry) == "table" then
-			local points = {}
-			for _, pt in ipairs(entry) do
-				if type(pt) == "table" and tonumber(pt[1]) and tonumber(pt[2]) and tonumber(pt[3]) then
-					table.insert(points, Vector3.new(pt[1], pt[2], pt[3]))
-				end
+			if type(entry.points) == "table" or type(entry.learned) == "table" then
+				routes[index].points = parsePointList(entry.points)
+				routes[index].learned = parsePointList(entry.learned)
+			else
+				-- v5 file format: a plain list of recorded points.
+				routes[index].points = parsePointList(entry)
+				routes[index].learned = {}
 			end
-			routes[index].points = points
 		end
 	end
 end
@@ -249,11 +453,15 @@ local function saveRoutesToDisk()
 	end
 	local data = {}
 	for index = 1, #routes do
-		local list = {}
+		local custom = {}
 		for _, pt in ipairs(routes[index].points) do
-			table.insert(list, { pt.X, pt.Y, pt.Z })
+			table.insert(custom, { pt.X, pt.Y, pt.Z })
 		end
-		data[tostring(index)] = list
+		local learned = {}
+		for _, pt in ipairs(routes[index].learned) do
+			table.insert(learned, { pt.X, pt.Y, pt.Z })
+		end
+		data[tostring(index)] = { points = custom, learned = learned }
 	end
 	local okEncode, raw = pcall(function()
 		return HttpService:JSONEncode(data)
@@ -279,8 +487,8 @@ local function snapPointToGround(x, z, refY)
 		table.insert(filter, routeFolder)
 	end
 	snapParams.FilterDescendantsInstances = filter
-	local origin = Vector3.new(x, refY + 30, z)
-	local hit = workspace:Raycast(origin, Vector3.new(0, -400, 0), snapParams)
+	local origin = Vector3.new(x, refY + 4, z)
+	local hit = workspace:Raycast(origin, Vector3.new(0, -80, 0), snapParams)
 	if not hit then
 		return nil
 	end
@@ -305,11 +513,29 @@ local function buildPresetWaypoints(index, anchor)
 	return list
 end
 
+local function usingStoredRoute()
+	local route = routes[activeRouteIndex]
+	return #route.points >= 2 or #route.learned >= 2
+end
+
+invalidateNavigation = function()
+	navGeneration += 1
+	navPath = {}
+	navIndex = 1
+	navPathFor = nil
+	navRetryAt = 0
+	navIndexAt = 0
+end
+
 local function rebuildActiveWaypoints()
 	table.clear(activeWaypoints)
-	local custom = routes[activeRouteIndex].points
-	if #custom >= 2 then
-		for _, point in ipairs(custom) do
+	local route = routes[activeRouteIndex]
+	if #route.points >= 2 then
+		for _, point in ipairs(route.points) do
+			table.insert(activeWaypoints, point)
+		end
+	elseif #route.learned >= 2 then
+		for _, point in ipairs(route.learned) do
 			table.insert(activeWaypoints, point)
 		end
 	elseif routeAnchor then
@@ -325,300 +551,10 @@ local function rebuildActiveWaypoints()
 	end
 	waypointBestDist = math.huge
 	waypointStallTime = 0
+	learnBuffer = {}
+	learnLastPos = nil
+	learnSkips = 0
+	invalidateNavigation()
 	lineDirty = true
 end
 
-local function advanceWaypoint()
-	local count = #activeWaypoints
-	if count == 0 then
-		waypointIndex = 1
-		return
-	end
-	waypointIndex = (waypointIndex % count) + 1
-	waypointBestDist = math.huge
-	waypointStallTime = 0
-	lineDirty = true
-end
-
-local function routeStatusText()
-	local custom = routes[activeRouteIndex].points
-	if recording then
-		return string.format("%s · Aufzeichnung: %d Punkte", currentRouteName(), #custom)
-	end
-	local source = if #custom >= 2 then "eigene Route" else "Vorgabe"
-	local count = #activeWaypoints
-	if count == 0 then
-		return string.format("%s · %s · wartet auf Roller", currentRouteName(), source)
-	end
-	return string.format("%s · %s · Wegpunkt %d/%d", currentRouteName(), source, waypointIndex, count)
-end
-
-local LINE_HEIGHT = 0.45
-local LINE_COLOR = Color3.fromRGB(0, 200, 255)
-local LINE_NEXT_COLOR = Color3.fromRGB(70, 255, 150)
-
-local function newLinePart(size, cframe, color, transparency)
-	local part = Instance.new("Part")
-	part.Name = "ProRidersRouteLinePart"
-	part.Anchored = true
-	part.CanCollide = false
-	part.CanQuery = false
-	part.CanTouch = false
-	part.CastShadow = false
-	part.Material = Enum.Material.Neon
-	part.Color = color
-	part.Transparency = transparency
-	part.Size = size
-	part.CFrame = cframe
-	part.Parent = routeFolder
-	return part
-end
-
-rebuildRouteLine = function()
-	lineDirty = false
-	if not routeFolder or not routeFolder.Parent then
-		routeFolder = Instance.new("Folder")
-		routeFolder.Name = "ProRidersRouteLine"
-		routeFolder.Parent = workspace
-	end
-	for _, child in ipairs(routeFolder:GetChildren()) do
-		child:Destroy()
-	end
-	if not showRouteLine then
-		return
-	end
-
-	local points = if recording then routes[activeRouteIndex].points else activeWaypoints
-	local count = #points
-	if count < 2 then
-		return
-	end
-
-	local closed = not recording
-	local segments = if closed then count else count - 1
-	for i = 1, segments do
-		local from = points[i]
-		local to = points[(i % count) + 1]
-		local a = from + Vector3.new(0, LINE_HEIGHT, 0)
-		local b = to + Vector3.new(0, LINE_HEIGHT, 0)
-		local delta = b - a
-		local length = delta.Magnitude
-		if length > 0.1 then
-			local mid = (a + b) * 0.5
-			local isNext = closed and i == waypointIndex
-			newLinePart(
-				Vector3.new(0.4, 0.4, length),
-				CFrame.lookAt(mid, mid + delta.Unit),
-				if isNext then LINE_NEXT_COLOR else LINE_COLOR,
-				if isNext then 0.1 else 0.4
-			)
-		end
-	end
-
-	if closed then
-		local target = points[waypointIndex]
-		if target then
-			newLinePart(Vector3.new(0.7, 16, 0.7), CFrame.new(target + Vector3.new(0, 8, 0)), LINE_NEXT_COLOR, 0.1)
-		end
-	end
-end
-
-local function stopRecordingUi()
-	if RecordButton then
-		pcall(function()
-			RecordButton:SetTitle("Aufzeichnung starten")
-		end)
-	end
-end
-
-toggleRecording = function()
-	if recording then
-		recording = false
-		recordFresh = false
-		recordLastPos = nil
-		stopRecordingUi()
-		local count = #routes[activeRouteIndex].points
-		if count >= 2 then
-			local saved = saveRoutesToDisk()
-			waypointIndex = 1
-			rebuildActiveWaypoints()
-			notify("Route gespeichert", string.format("%s: %d Punkte%s", currentRouteName(), count, if saved then " (Datei)" else " (nur diese Sitzung)"))
-		else
-			rebuildActiveWaypoints()
-			notify("Aufzeichnung beendet", "Zu wenig Punkte – die Route wurde nicht übernommen.")
-		end
-		restartRide()
-	else
-		recording = true
-		recordFresh = true
-		recordLastPos = nil
-		waypointIndex = 1
-		releaseMovementKeys()
-		activeSeat = nil
-		if RecordButton then
-			pcall(function()
-				RecordButton:SetTitle("Aufzeichnung stoppen")
-			end)
-		end
-		notify("Aufzeichnung läuft", "Fahre selbst mit dem Roller. Nochmal drücken beendet die Aufzeichnung.")
-	end
-	lineDirty = true
-end
-
-selectRoute = function(choice)
-	local index = nil
-	for i, preset in ipairs(PRESET_ROUTES) do
-		if preset.name == choice then
-			index = i
-			break
-		end
-	end
-	if not index or index == activeRouteIndex then
-		return
-	end
-	if recording then
-		recording = false
-		recordFresh = false
-		recordLastPos = nil
-		stopRecordingUi()
-	end
-	activeRouteIndex = index
-	waypointIndex = 1
-	routeAnchor = nil
-	boxedStreak = 0
-	skipStreak = 0
-	unstickCount = 0
-	stuckTimer = 0
-	rebuildActiveWaypoints()
-	notify("Route gewechselt", currentRouteName())
-end
-
-clearActiveRoute = function()
-	if recording then
-		recording = false
-		recordFresh = false
-		recordLastPos = nil
-		stopRecordingUi()
-	end
-	routes[activeRouteIndex].points = {}
-	routeAnchor = nil
-	waypointIndex = 1
-	rebuildActiveWaypoints()
-	saveRoutesToDisk()
-	notify("Route gelöscht", currentRouteName() .. " nutzt wieder die Vorgabe.")
-end
-
-local function updateRecording(now)
-	if not recording then
-		return
-	end
-	local ride = getRide()
-	if not ride then
-		return
-	end
-	local pos = ride.root.Position
-	if recordLastPos then
-		local flat = Vector3.new(pos.X - recordLastPos.X, 0, pos.Z - recordLastPos.Z)
-		if flat.Magnitude < CONFIG.RecordSpacing then
-			return
-		end
-	end
-	local point = snapPointToGround(pos.X, pos.Z, pos.Y) or pos
-	if recordFresh then
-		routes[activeRouteIndex].points = {}
-		recordFresh = false
-	end
-	table.insert(routes[activeRouteIndex].points, point)
-	recordLastPos = pos
-	lineDirty = true
-end
-
-loadRoutesFromDisk()
-rebuildActiveWaypoints()
-
--- Steering probe ---------------------------------------------------------------
-
-local function resetProbe(now, travelYaw)
-	probe.active = true
-	probe.startTime = now
-	probe.camStart = camYaw
-	probe.travelStart = travelYaw
-	probe.quietWindows = 0
-end
-
-local function updateProbe(speed, travelYaw, now)
-	if steerOverride ~= "auto" or steerMode ~= "unknown" or not probe.active then
-		return
-	end
-	if now - probe.startTime < CONFIG.ProbeWindow then
-		return
-	end
-
-	local camDelta = wrapAngle(camYaw - probe.camStart)
-	local travelDelta = wrapAngle(travelYaw - probe.travelStart)
-
-	if speed > 6 and math.abs(camDelta) >= math.rad(CONFIG.ProbeCamTurn) then
-		if math.abs(travelDelta) >= math.rad(5) and signOf(travelDelta) == signOf(camDelta) then
-			-- The scooter turned with the camera, so camera steering works.
-			steerMode = "camera"
-		elseif math.abs(travelDelta) < math.rad(2.5) then
-			probe.quietWindows += 1
-			if probe.quietWindows >= CONFIG.ProbeQuietLimit then
-				-- Camera turned, scooter did not: it must use A/D steering.
-				steerMode = "keys"
-			end
-		else
-			probe.quietWindows = 0
-		end
-	end
-
-	probe.startTime = now
-	probe.camStart = camYaw
-	probe.travelStart = travelYaw
-end
-
--- Auto farm logic --------------------------------------------------------------
-
-local function startReverse(now)
-	reverseUntil = now + CONFIG.ReverseTime
-	stuckTimer = 0
-	setKey(CONFIG.ThrottleKey, false)
-	setKey(CONFIG.LeftKey, false)
-	setKey(CONFIG.RightKey, false)
-	setKey(CONFIG.BrakeKey, true)
-end
-
-local function tick(dt, now)
-	-- Recording: the player drives, the script only collects waypoints.
-	if recording then
-		updateRecording(now)
-		releaseMovementKeys()
-		activeSeat = nil
-		setStatus("Zeichne Route auf – fahre selbst", "warn")
-		setMode("Lenkung: –   Aufzeichnung")
-		return
-	end
-
-	if not farmOn then
-		return
-	end
-
-	local ride = getRide()
-
-	if not ride then
-		-- On foot or dead: clear the riding session and try to get back on the scooter.
-		if rideSession then
-			rideSession = false
-			releaseMovementKeys()
-			activeSeat = nil
-			reverseUntil = 0
-			stuckTimer = 0
-			unstickCount = 0
-			skipStreak = 0
-			boxedStreak = 0
-			goodMovingTime = 0
-			steerMode = "unknown"
-			probe.active = false
-		end
-		pausedStuck = false
-		releaseMovementKeys()
