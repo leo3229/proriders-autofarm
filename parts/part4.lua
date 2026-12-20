@@ -1,3 +1,83 @@
+local function rebuildActiveWaypoints()
+	table.clear(activeWaypoints)
+	local route = routes[activeRouteIndex]
+	if #route.points >= 2 then
+		for _, point in ipairs(route.points) do
+			table.insert(activeWaypoints, point)
+		end
+	elseif #route.learned >= 2 then
+		for _, point in ipairs(route.learned) do
+			table.insert(activeWaypoints, point)
+		end
+	elseif
+		routeAnchor
+		and generatedRoute
+		and generatedRouteIndex == activeRouteIndex
+		and generatedRouteAnchor == routeAnchor
+	then
+		for _, point in ipairs(generatedRoute) do
+			table.insert(activeWaypoints, point)
+		end
+	end
+	local count = #activeWaypoints
+	if count == 0 then
+		waypointIndex = 1
+	else
+		waypointIndex = ((waypointIndex - 1) % count) + 1
+	end
+	waypointBestDist = math.huge
+	waypointStallTime = 0
+	learnBuffer = {}
+	learnLastPos = nil
+	learnSkips = 0
+	invalidateNavigation()
+	lineDirty = true
+end
+
+-- Moves the preset route to a new start position and rebuilds it from the map.
+local function setRouteAnchor(pos, yaw)
+	cancelRouteGeneration()
+	routeAnchor = { pos = pos, yaw = yaw }
+	waypointIndex = 1
+	rebuildActiveWaypoints()
+end
+
+-- Runs the route generation in the background (PathfindingService yields).
+startRouteGeneration = function()
+	if routeGenActive or not routeAnchor or usingStoredRoute() then
+		return
+	end
+	routeGenActive = true
+	routeGenId += 1
+	local id = routeGenId
+	local index = activeRouteIndex
+	local anchor = routeAnchor
+	task.spawn(function()
+		local ok, stops = pcall(generatePresetRoute, index, anchor)
+		if id ~= routeGenId or activeRouteIndex ~= index or routeAnchor ~= anchor then
+			return -- cancelled or moved on
+		end
+		if usingStoredRoute() or recording then
+			routeGenActive = false
+			return
+		end
+		if ok and type(stops) == "table" and #stops >= 2 then
+			generatedRoute = stops
+			generatedRouteIndex = index
+			generatedRouteAnchor = anchor
+			routeGenActive = false
+			waypointIndex = 1
+			rebuildActiveWaypoints()
+			notify("Route liegt auf der Map", string.format("%s: %d Haltepunkte aus dem Pathfinding.", currentRouteName(), #stops))
+		else
+			routeGenActive = false
+			generatedRoute = nil
+			routeGenRetryAt = os.clock() + 6
+			notify("Route nicht gefunden", "Pathfinding hat keinen freien Weg gefunden. Fahr ein Stück und versuch es erneut.")
+		end
+	end)
+end
+
 -- While a preset route is active, every driven stud is collected. If the loop
 -- finishes without a skipped waypoint, the collected line becomes the route.
 local function recordLearnedPoint(pos)
@@ -71,6 +151,10 @@ local function routeStatusText()
 		source = "eigene Route"
 	elseif #route.learned >= 2 then
 		source = "gelernte Route"
+	elseif routeGenActive then
+		source = "Route wird berechnet"
+	elseif generatedRoute and generatedRouteIndex == activeRouteIndex and generatedRouteAnchor == routeAnchor then
+		source = "Karten-Route"
 	end
 	local count = #activeWaypoints
 	if count == 0 then
@@ -185,6 +269,7 @@ toggleRecording = function()
 		learnLastPos = nil
 		learnSkips = 0
 		invalidateNavigation()
+		cancelRouteGeneration()
 		if RecordButton then
 			pcall(function()
 				RecordButton:SetTitle("Aufzeichnung stoppen")
@@ -212,6 +297,7 @@ selectRoute = function(choice)
 		recordLastPos = nil
 		stopRecordingUi()
 	end
+	cancelRouteGeneration()
 	activeRouteIndex = index
 	waypointIndex = 1
 	routeAnchor = nil
@@ -231,6 +317,7 @@ clearActiveRoute = function()
 		recordLastPos = nil
 		stopRecordingUi()
 	end
+	cancelRouteGeneration()
 	routes[activeRouteIndex].points = {}
 	routes[activeRouteIndex].learned = {}
 	routeAnchor = nil
@@ -508,46 +595,9 @@ local function tick(dt, now)
 		buildScanFilter(ride)
 		-- A preset route starts where the scooter currently is and faces.
 		if routeFollow and not usingStoredRoute() then
-			routeAnchor = { pos = ride.root.Position, yaw = startYaw }
-			waypointIndex = 1
-			rebuildActiveWaypoints()
+			setRouteAnchor(ride.root.Position, startYaw)
 		end
 		resetProbe(now, startYaw)
 		notify("Roller gefunden", "Auto Farm fährt los – Lenkmodus wird getestet.")
 	end
-
-	if pausedStuck then
-		releaseMovementKeys()
-		setStatus("Festgefahren – bitte Roller neu setzen", "error")
-		return
-	end
-
-	local speed, travelYaw = readMotion(ride)
-
-	-- Reverse phase after getting stuck.
-	if reverseUntil > 0 then
-		if now < reverseUntil then
-			setKey(CONFIG.ThrottleKey, false)
-			setKey(CONFIG.BrakeKey, true)
-			setKey(CONFIG.LeftKey, false)
-			setKey(CONFIG.RightKey, false)
-			driveThrottle = -1
-			driveSteer = 0
-			setStatus("Festgefahren – setze zurück", "warn")
-			return
-		end
-		reverseUntil = 0
-		setKey(CONFIG.BrakeKey, false)
-		stuckTimer = 0
-		lastChosenYaw = travelYaw
-		lastChosenOffset = 0
-		desiredYaw = travelYaw
-		resetProbe(now, travelYaw)
-		lastScanAt = 0
-	end
-
-	if steerMode == "unknown" and not probe.active then
-		resetProbe(now, travelYaw)
-	end
-	updateProbe(speed, travelYaw, now)
 

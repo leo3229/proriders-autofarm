@@ -1,13 +1,58 @@
+	if pausedStuck then
+		releaseMovementKeys()
+		setStatus("Festgefahren – bitte Roller neu setzen", "error")
+		return
+	end
+
+	local speed, travelYaw = readMotion(ride)
+
+	-- Reverse phase after getting stuck.
+	if reverseUntil > 0 then
+		if now < reverseUntil then
+			setKey(CONFIG.ThrottleKey, false)
+			setKey(CONFIG.BrakeKey, true)
+			setKey(CONFIG.LeftKey, false)
+			setKey(CONFIG.RightKey, false)
+			driveThrottle = -1
+			driveSteer = 0
+			setStatus("Festgefahren – setze zurück", "warn")
+			return
+		end
+		reverseUntil = 0
+		setKey(CONFIG.BrakeKey, false)
+		stuckTimer = 0
+		lastChosenYaw = travelYaw
+		lastChosenOffset = 0
+		desiredYaw = travelYaw
+		resetProbe(now, travelYaw)
+		lastScanAt = 0
+	end
+
+	if steerMode == "unknown" and not probe.active then
+		resetProbe(now, travelYaw)
+	end
+	updateProbe(speed, travelYaw, now)
+
 	-- Keep the preset route anchored near the rider; re-anchor when far away.
 	if routeFollow and not usingStoredRoute() then
 		if not routeAnchor then
-			routeAnchor = { pos = ride.root.Position, yaw = travelYaw }
-			waypointIndex = 1
-			rebuildActiveWaypoints()
+			setRouteAnchor(ride.root.Position, travelYaw)
 		elseif flatDistance(ride.root.Position, routeAnchor.pos) > 420 then
-			routeAnchor = { pos = ride.root.Position, yaw = travelYaw }
-			waypointIndex = 1
-			rebuildActiveWaypoints()
+			setRouteAnchor(ride.root.Position, travelYaw)
+		end
+		-- The route is still being built from the map: wait instead of driving blind.
+		if #activeWaypoints == 0 and routeAnchor then
+			releaseMovementKeys()
+			if not routeGenActive and generatedRoute == nil and now >= routeGenRetryAt then
+				startRouteGeneration()
+			end
+			if routeGenActive then
+				setStatus("Erzeuge Route aus der Map …", "info")
+			else
+				setStatus("Suche freie Route – warte auf Position …", "warn")
+			end
+			setMode("Lenkung: –   Route wird berechnet")
+			return
 		end
 	elseif usingStoredRoute() then
 		local route = routes[activeRouteIndex]
