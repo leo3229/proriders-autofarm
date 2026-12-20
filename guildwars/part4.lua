@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v4.0 · Teil 4/5 · Tabs (Main, Aimbot, ESP, Optionen) + Mount
+--  ASTRO HUB · v4.1 · Teil 4/5 · Tabs (Main, Aimbot, ESP, Optionen) + Mount
 -- ============================================================================
 
 local Players = game:GetService("Players")
@@ -157,7 +157,7 @@ local function buildMain(tab)
 	})
 	local liveServer = live:Paragraph({
 		Title = "Server & Ziele",
-		Desc = "Spieler: –  ·  Bots: –  ·  ESP-Ziele: –",
+		Desc = "Spieler: –  ·  ESP-Ziele: –",
 	})
 	local liveAim = live:Paragraph({
 		Title = "Aktives Ziel",
@@ -169,7 +169,7 @@ local function buildMain(tab)
 	})
 	Astro.onStats(function(stats)
 		if liveServer.SetDesc then
-			liveServer:SetDesc("Spieler: " .. tostring(stats.players) .. "  ·  Bots: " .. tostring(stats.bots) .. "  ·  ESP-Ziele: " .. tostring(stats.targets))
+			liveServer:SetDesc("Spieler: " .. tostring(stats.players) .. "  ·  ESP-Ziele: " .. tostring(stats.targets))
 		end
 		if liveAim.SetDesc then
 			local aimText = "Kein Ziel im Sichtfeld"
@@ -193,7 +193,6 @@ local function buildMain(tab)
 	})
 	addToggle(quick, "Aimbot an/aus", "Kamera zieht zum nächsten Ziel", "aimOn")
 	addToggle(quick, "ESP an/aus", "Kisten, Namen, Linien & Leuchten", "espOn")
-	addToggle(quick, "Bots/NPCs einbeziehen", "Zombies und Trainings-Bots", "aimNpc")
 
 	local about = tab:Section({
 		Title = "Über Astro Hub",
@@ -235,7 +234,6 @@ local function buildAimbot(tab)
 	})
 	addToggle(s3, "Nur Gegner (Team-Prüfung)", "Standardmäßig aus", "aimTeam")
 	addToggle(s3, "Sichtlinie prüfen (Wand-Check)", nil, "aimWall")
-	addToggle(s3, "Bots/NPCs einbeziehen", "Zombies und Trainings-Bots", "aimNpc")
 end
 
 -- Tab: ESP -------------------------------------------------------------------------
@@ -243,12 +241,11 @@ end
 local function buildEsp(tab)
 	local s1 = tab:Section({
 		Title = "Spieler-Ansicht",
-		Desc = "Gegner rot · eigenes Team blau · Bots orange",
+		Desc = "Gegner rot · eigenes Team blau",
 		Opened = true,
 	})
-	addToggle(s1, "ESP an", "Zeichnet Spieler und Bots auf dem Bildschirm", "espOn")
+	addToggle(s1, "ESP an", "Zeichnet Spieler auf dem Bildschirm", "espOn")
 	addToggle(s1, "Nur Gegner (Team-Prüfung)", "Standardmäßig aus", "espTeam")
-	addToggle(s1, "Bots/NPCs einbeziehen", "Zombies und Trainings-Bots", "espNpc")
 	addToggle(s1, "Leuchten (Highlight)", "Kostet auf Handys Leistung – Standard: aus", "espGlow")
 	addSlider(s1, "Max. Distanz", "espDist", 100, 1500, 25)
 
