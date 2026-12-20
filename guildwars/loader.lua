@@ -1,4 +1,4 @@
--- ASTRO HUB v3.2 · Loader (GUILD WARS)
+-- ASTRO HUB v4.0 · Loader (GUILD WARS)
 -- Laedt die Teile von GitHub (mit Ersatz-Servern) und fuehrt sie zusammen aus.
 local BASES = {
 	"https://raw.githubusercontent.com/leo3229/proriders-autofarm/main/guildwars/",
@@ -7,12 +7,12 @@ local BASES = {
 	"https://github.com/leo3229/proriders-autofarm/raw/main/guildwars/",
 	"https://cdn.jsdelivr.net/gh/leo3229/proriders-autofarm@main/guildwars/",
 }
-local PARTS = 3
+local PARTS = 5
 
 local function fetchPart(index)
 	for _, base in ipairs(BASES) do
 		local ok, body = pcall(function()
-			return game:HttpGet(base .. "part" .. index .. ".lua?v=32", true)
+			return game:HttpGet(base .. "part" .. index .. ".lua?v=40", true)
 		end)
 		if ok and type(body) == "string" and #body > 100 and string.find(body, "Astro", 1, true) then
 			return body

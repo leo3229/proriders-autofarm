@@ -1,6 +1,6 @@
 -- ============================================================================
---  ASTRO HUB · v3.2 · GUILD WARS
---  Teil 1/3 · Kern, WindUI-Loader, Astro-Theme, Overlay (Toggle + FPS)
+--  ASTRO HUB · v4.0 · GUILD WARS
+--  Teil 1/5 · Kern, Konfiguration, Bild-Helfer, Overlay (FPS + Toggle)
 -- ============================================================================
 
 if type(getgenv) == "function" then
@@ -15,20 +15,24 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 local lp = Players.LocalPlayer
 
--- Eigenes Toggle-Bild hier eintragen: "rbxassetid://1234567890" oder "https://…"
+-- Eigenes Logo hier eintragen: "rbxassetid://1234567890" oder "https://…"
+--   LogoImage   = Banner oben im Main-Tab + Icon im Header
+--   ToggleImage = rundes, immer sichtbares Toggle-Symbol (leer = LogoImage)
 -- Leer lassen = eingebautes Astro-Symbol.
 local CONFIG = {
+	LogoImage = "",
 	ToggleImage = "",
-	ToggleSize = 56,
-	Version = "3.2",
+	ToggleSize = 58,
+	Version = "4.0",
 }
 
 local DEFAULTS = {
 	aimOn = true,
 	aimHold = false,
 	aimCircle = true,
-	aimFov = 180,
-	aimSmooth = 0.3,
+	aimCross = true,
+	aimFov = 160,
+	aimSmooth = 0.22,
 	aimRange = 800,
 	aimPart = "Kopf",
 	aimTeam = false,
@@ -38,10 +42,11 @@ local DEFAULTS = {
 	espTeam = false,
 	espNpc = true,
 	espBox = true,
+	espFill = true,
 	espHealth = true,
 	espName = true,
 	espTracer = true,
-	espGlow = true,
+	espGlow = false,
 	espDist = 900,
 }
 
@@ -56,7 +61,33 @@ local Astro = {
 	CONFIG = CONFIG,
 	status = { diag = "Status: OK" },
 	tabs = {},
+	statListeners = {},
+	uiRefs = {},
+	open = false,
 }
+
+-- Farben ------------------------------------------------------------------------
+
+local PALETTE = {
+	cyan = Color3.fromRGB(92, 200, 255),
+	violet = Color3.fromRGB(139, 124, 255),
+	green = Color3.fromRGB(84, 230, 160),
+	amber = Color3.fromRGB(255, 196, 92),
+	red = Color3.fromRGB(255, 96, 116),
+	text = Color3.fromRGB(240, 244, 255),
+	dim = Color3.fromRGB(150, 162, 196),
+	ink = Color3.fromRGB(10, 14, 28),
+	bg0 = Color3.fromRGB(8, 11, 24),
+	bg1 = Color3.fromRGB(15, 20, 44),
+	bg2 = Color3.fromRGB(28, 19, 62),
+	card = Color3.fromRGB(18, 25, 52),
+	cardLine = Color3.fromRGB(56, 72, 126),
+	row = Color3.fromRGB(24, 32, 64),
+	rowHover = Color3.fromRGB(33, 43, 84),
+	rowLine = Color3.fromRGB(42, 54, 98),
+	track = Color3.fromRGB(30, 40, 78),
+}
+Astro.PALETTE = PALETTE
 
 -- Basis-Helfer ------------------------------------------------------------------
 
@@ -75,12 +106,27 @@ local function corner(parent, radius)
 	return create("UICorner", { CornerRadius = UDim.new(0, radius or 12) }, parent)
 end
 
+local function stroke(parent, color, thickness, transparency)
+	return create("UIStroke", {
+		Color = color or PALETTE.cardLine,
+		Thickness = thickness or 1,
+		Transparency = transparency or 0.4,
+	}, parent)
+end
+
+local function gradient(parent, colorA, colorB, rotation)
+	return create("UIGradient", {
+		Color = ColorSequence.new(colorA, colorB),
+		Rotation = rotation or 90,
+	}, parent)
+end
+
 local function label(parent, props)
 	local merged = {
 		BackgroundTransparency = 1,
 		Font = Enum.Font.Gotham,
 		TextSize = 14,
-		TextColor3 = Color3.fromRGB(237, 242, 252),
+		TextColor3 = PALETTE.text,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Center,
 		Text = "",
@@ -96,7 +142,7 @@ local function newScreenGui(name, order)
 	gui.Name = name
 	gui.ResetOnSpawn = false
 	gui.IgnoreGuiInset = true
-	gui.ZIndexBehavior = Enum.ZIndexBehavior.Global
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.DisplayOrder = order
 	local ok = pcall(function()
 		gui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
@@ -109,35 +155,74 @@ end
 
 Astro.create = create
 Astro.corner = corner
+Astro.stroke = stroke
+Astro.gradient = gradient
 Astro.label = label
 
-local espGui = newScreenGui("AstroEsp", 410)
-local overlayGui = newScreenGui("AstroOverlay", 500)
+local espGui = newScreenGui("AstroEsp", 5000)
+local overlayGui = newScreenGui("AstroOverlay", 6000)
 Astro.espGui = espGui
 Astro.overlayGui = overlayGui
+
+-- Bild-Helfer: URL -> Custom-Asset, rbxassetid/rbxthumb bleibt direkt -----------
+
+local imageCache = {}
+
+function Astro.resolveImage(src, hint)
+	if type(src) ~= "string" or src == "" then
+		return nil
+	end
+	if string.find(src, "rbxasset", 1, true) or string.find(src, "rbxthumb", 1, true) then
+		return src
+	end
+	if not string.find(src, "http", 1, true) then
+		return src
+	end
+	local cached = imageCache[src]
+	if cached ~= nil then
+		return cached or nil
+	end
+	imageCache[src] = false
+	local ok, path = pcall(function()
+		if type(getcustomasset) ~= "function" then
+			error("getcustomasset fehlt")
+		end
+		local fileName = "astro_" .. tostring(hint or "image") .. ".png"
+		if type(writefile) == "function" then
+			local body = game:HttpGet(src, true)
+			if type(body) ~= "string" or #body < 100 then
+				error("leere Antwort")
+			end
+			writefile(fileName, body)
+		end
+		return getcustomasset(fileName)
+	end)
+	if ok and type(path) == "string" and path ~= "" then
+		imageCache[src] = path
+		return path
+	end
+	warn("[Astro Hub] Bild konnte nicht geladen werden: " .. tostring(path))
+	return nil
+end
 
 -- FPS-Anzeige (immer sichtbar) -------------------------------------------------
 
 local fpsPill = create("Frame", {
 	Name = "FpsPill",
 	AnchorPoint = Vector2.new(0.5, 0),
-	Size = UDim2.fromOffset(96, 26),
+	Size = UDim2.fromOffset(92, 26),
 	Position = UDim2.new(0.5, 0, 0, 10),
-	BackgroundColor3 = Color3.fromRGB(11, 14, 24),
-	BackgroundTransparency = 0.15,
+	BackgroundColor3 = PALETTE.bg0,
+	BackgroundTransparency = 0.12,
 	BorderSizePixel = 0,
 }, overlayGui)
 corner(fpsPill, 999)
 local fpsScale = create("UIScale", { Scale = 1 }, fpsPill)
-local fpsStroke = create("UIStroke", {
-	Color = Color3.fromRGB(92, 200, 255),
-	Thickness = 1,
-	Transparency = 0.65,
-}, fpsPill)
+local fpsStroke = stroke(fpsPill, PALETTE.cyan, 1, 0.6)
 local fpsDot = create("Frame", {
 	Size = UDim2.fromOffset(6, 6),
 	Position = UDim2.new(0, 13, 0.5, -3),
-	BackgroundColor3 = Color3.fromRGB(84, 230, 160),
+	BackgroundColor3 = PALETTE.green,
 	BorderSizePixel = 0,
 }, fpsPill)
 corner(fpsDot, 999)
@@ -149,9 +234,9 @@ local fpsLabel = label(fpsPill, {
 	TextSize = 12,
 })
 
-local FPS_GOOD = Color3.fromRGB(84, 230, 160)
-local FPS_WARN = Color3.fromRGB(255, 196, 92)
-local FPS_BAD = Color3.fromRGB(255, 96, 116)
+local FPS_GOOD = PALETTE.green
+local FPS_WARN = PALETTE.amber
+local FPS_BAD = PALETTE.red
 local lastFpsShown = -1
 local lastFpsColor = nil
 
@@ -183,27 +268,20 @@ end
 local toggle = create("Frame", {
 	Name = "AstroToggle",
 	Size = UDim2.fromOffset(CONFIG.ToggleSize, CONFIG.ToggleSize),
-	BackgroundColor3 = Color3.fromRGB(92, 200, 255),
+	BackgroundColor3 = PALETTE.cyan,
 	BorderSizePixel = 0,
 	ClipsDescendants = true,
 }, overlayGui)
 corner(toggle, 999)
 local toggleScale = create("UIScale", { Scale = 1 }, toggle)
-create("UIGradient", {
-	Color = ColorSequence.new(Color3.fromRGB(92, 200, 255), Color3.fromRGB(139, 124, 255)),
-	Rotation = 45,
-}, toggle)
-create("UIStroke", {
-	Color = Color3.fromRGB(255, 255, 255),
-	Thickness = 1.5,
-	Transparency = 0.55,
-}, toggle)
+gradient(toggle, PALETTE.cyan, PALETTE.violet, 45)
+stroke(toggle, Color3.fromRGB(255, 255, 255), 1.5, 0.55)
 local toggleGlyph = label(toggle, {
 	Size = UDim2.fromScale(1, 1),
 	Text = "A",
 	Font = Enum.Font.GothamBlack,
-	TextSize = 24,
-	TextColor3 = Color3.fromRGB(255, 255, 255),
+	TextSize = 25,
+	TextColor3 = PALETTE.ink,
 	TextXAlignment = Enum.TextXAlignment.Center,
 })
 local toggleImage = create("ImageLabel", {
@@ -223,20 +301,11 @@ local toggleHit = create("TextButton", {
 local function applyToggleImage()
 	local src = CONFIG.ToggleImage
 	if type(src) ~= "string" or src == "" then
-		return
+		src = CONFIG.LogoImage
 	end
-	local resolved = src
-	if string.find(src, "http", 1, true) and type(getcustomasset) == "function" then
-		local ok, path = pcall(function()
-			local fileName = "astro_toggle.png"
-			if type(writefile) == "function" then
-				writefile(fileName, game:HttpGet(src, true))
-			end
-			return getcustomasset(fileName)
-		end)
-		if ok and type(path) == "string" then
-			resolved = path
-		end
+	local resolved = Astro.resolveImage(src, "toggle")
+	if not resolved then
+		return
 	end
 	toggleImage.Image = resolved
 	toggleImage.Visible = true
@@ -337,7 +406,7 @@ end
 Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
 bindCamera()
 
--- Status, Tabs & WindUI ----------------------------------------------------------
+-- Status, Tabs, Statistik --------------------------------------------------------
 
 function Astro.setDiag(text)
 	Astro.status.diag = tostring(text)
@@ -350,8 +419,6 @@ function Astro.registerTab(def)
 	table.insert(Astro.tabs, def)
 end
 
-Astro.statListeners = {}
-
 function Astro.onStats(fn)
 	table.insert(Astro.statListeners, fn)
 end
@@ -360,131 +427,4 @@ function Astro.pushStats(stats)
 	for _, fn in ipairs(Astro.statListeners) do
 		pcall(fn, stats)
 	end
-end
-
-local WINDUI_URLS = {
-	"https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua",
-	"https://cdn.jsdelivr.net/gh/Footagesus/WindUI@main/dist/main.lua",
-	"https://rawcdn.githack.com/Footagesus/WindUI/main/dist/main.lua",
-}
-
-function Astro.loadWindUI()
-	local lastErr = nil
-	for _, url in ipairs(WINDUI_URLS) do
-		local ok, res = pcall(function()
-			local src = game:HttpGet(url, true)
-			if type(src) ~= "string" or #src < 5000 then
-				error("leere Antwort")
-			end
-			local chunk, err = loadstring(src)
-			if not chunk then
-				error("Compiler: " .. tostring(err))
-			end
-			return chunk()
-		end)
-		if ok and type(res) == "table" then
-			return res
-		end
-		lastErr = res
-	end
-	warn("[Astro Hub] WindUI konnte nicht geladen werden: " .. tostring(lastErr))
-	return nil
-end
-
-function Astro.applyTheme(WindUI)
-	local ok = pcall(function()
-		local function makeGradient(stops, rotation)
-			if type(WindUI.Gradient) ~= "function" then
-				return nil
-			end
-			local list = {}
-			for _, stop in ipairs(stops) do
-				list[tostring(stop[1])] = { Color = stop[2], Transparency = stop[3] or 0 }
-			end
-			return WindUI:Gradient(list, { Rotation = rotation or 0 })
-		end
-		local cyan = Color3.fromRGB(92, 200, 255)
-		local violet = Color3.fromRGB(139, 124, 255)
-		local toggleGrad = makeGradient({ { 0, cyan }, { 100, violet } }, 45)
-		local buttonGrad = makeGradient({ { 0, cyan }, { 100, violet } }, 45)
-		local bgGrad = makeGradient({
-			{ 0, Color3.fromRGB(7, 10, 22) },
-			{ 55, Color3.fromRGB(13, 17, 38) },
-			{ 100, Color3.fromRGB(26, 17, 58) },
-		}, 135)
-		local accentGrad = makeGradient({
-			{ 0, Color3.fromRGB(14, 19, 40) },
-			{ 100, Color3.fromRGB(21, 26, 56) },
-		}, 90)
-		local tabGrad = makeGradient({ { 0, cyan }, { 100, violet } }, 45)
-		WindUI:AddTheme({
-			Name = "Astro",
-			Background = bgGrad or Color3.fromRGB(10, 13, 26),
-			Accent = accentGrad or Color3.fromRGB(15, 20, 40),
-			Dialog = Color3.fromRGB(20, 27, 52),
-			Outline = Color3.fromRGB(58, 74, 130),
-			Text = Color3.fromRGB(242, 245, 255),
-			Placeholder = Color3.fromRGB(138, 149, 184),
-			Button = buttonGrad or cyan,
-			Icon = Color3.fromRGB(127, 216, 255),
-			Toggle = toggleGrad or cyan,
-			Slider = cyan,
-			Checkbox = cyan,
-			Primary = cyan,
-			SliderIcon = Color3.fromRGB(154, 166, 200),
-			PanelBackground = Color3.fromRGB(12, 17, 36),
-			PanelBackgroundTransparency = 0.25,
-			LabelBackground = Color3.fromRGB(10, 15, 32),
-			LabelBackgroundTransparency = 0.4,
-			ElementBackground = Color3.fromRGB(21, 28, 56),
-			ElementBackgroundTransparency = 0,
-			WindowTopbarTitle = Color3.fromRGB(255, 255, 255),
-			WindowTopbarAuthor = Color3.fromRGB(154, 166, 200),
-			WindowTopbarIcon = Color3.fromRGB(127, 216, 255),
-			WindowTopbarButtonIcon = Color3.fromRGB(205, 216, 245),
-			Hover = Color3.fromRGB(38, 50, 92),
-			ElementBackgroundHover = Color3.fromRGB(28, 37, 72),
-			ElementTitle = Color3.fromRGB(242, 245, 255),
-			ElementDesc = Color3.fromRGB(156, 168, 202),
-			ElementIcon = Color3.fromRGB(127, 216, 255),
-			TabBackground = Color3.fromRGB(92, 200, 255),
-			TabBackgroundHoverTransparency = 0.9,
-			TabBackgroundActive = tabGrad or cyan,
-			TabBackgroundActiveTransparency = 0.8,
-			TabText = Color3.fromRGB(242, 245, 255),
-			TabTextTransparency = 0.35,
-			TabTextTransparencyActive = 0,
-			TabIcon = Color3.fromRGB(127, 216, 255),
-			TabIconTransparency = 0.45,
-			TabIconTransparencyActive = 0,
-			TabBorder = Color3.fromRGB(92, 200, 255),
-			TabBorderTransparencyActive = 0.55,
-			SectionBoxBackground = Color3.fromRGB(18, 25, 52),
-			SectionBoxBackgroundTransparency = 0.35,
-			SectionBoxBorder = Color3.fromRGB(58, 74, 130),
-			SectionBoxBorderTransparency = 0.55,
-			ToggleBar = Color3.fromRGB(255, 255, 255),
-			SliderThumb = Color3.fromRGB(255, 255, 255),
-			ProgressBar = cyan,
-			ProgressBarTrack = Color3.fromRGB(242, 245, 255),
-			ProgressBarTrackTransparency = 0.9,
-			ProgressBarText = Color3.fromRGB(242, 245, 255),
-			DropdownBackground = bgGrad or Color3.fromRGB(10, 13, 26),
-			DropdownTabBackground = Color3.fromRGB(21, 28, 56),
-			PopupBackground = bgGrad or Color3.fromRGB(10, 13, 26),
-			PopupTitle = Color3.fromRGB(242, 245, 255),
-			PopupContent = Color3.fromRGB(214, 222, 244),
-			PopupIcon = Color3.fromRGB(127, 216, 255),
-			Notification = bgGrad or Color3.fromRGB(10, 13, 26),
-			NotificationTitle = Color3.fromRGB(242, 245, 255),
-			NotificationContent = Color3.fromRGB(214, 222, 244),
-			Tooltip = Color3.fromRGB(24, 32, 62),
-			TooltipText = Color3.fromRGB(242, 245, 255),
-		})
-		local applied = WindUI:SetTheme("Astro")
-		if applied == nil then
-			error("Theme nicht gefunden")
-		end
-	end)
-	return ok
 end
