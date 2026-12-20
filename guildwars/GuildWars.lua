@@ -1,11 +1,11 @@
--- ASTRO HUB · Loader (GUILD WARS)
+-- ASTRO HUB v3.1 · Loader (GUILD WARS)
 -- Laedt die Teile von GitHub (mit Ersatz-Servern) und fuehrt sie zusammen aus.
 local BASES = {
 	"https://raw.githubusercontent.com/leo3229/proriders-autofarm/main/guildwars/",
-	"https://cdn.jsdelivr.net/gh/leo3229/proriders-autofarm@main/guildwars/",
 	"https://rawcdn.githack.com/leo3229/proriders-autofarm/main/guildwars/",
 	"https://raw.githack.com/leo3229/proriders-autofarm/main/guildwars/",
 	"https://github.com/leo3229/proriders-autofarm/raw/main/guildwars/",
+	"https://cdn.jsdelivr.net/gh/leo3229/proriders-autofarm@main/guildwars/",
 }
 local PARTS = 3
 
