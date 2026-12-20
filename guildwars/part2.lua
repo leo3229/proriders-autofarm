@@ -1,460 +1,572 @@
 -- ============================================================================
---  ASTRO HUB · v3.2 · Teil 2/3 · WindUI-Fenster & Tabs (Main, Aimbot, ESP, Optionen)
+--  ASTRO HUB · v4.0 · Teil 2/5 · UI-Bausteine (Elemente)
 -- ============================================================================
 
 local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 local lp = Players.LocalPlayer
-local State = Astro.State
-local DEFAULTS = Astro.DEFAULTS
+local P = Astro.PALETTE
 local CONFIG = Astro.CONFIG
+local create = Astro.create
+local corner = Astro.corner
+local stroke = Astro.stroke
+local gradient = Astro.gradient
+local label = Astro.label
 
--- Elemente für "Einstellungen zurücksetzen" merken ------------------------------
+local uiGui = Instance.new("ScreenGui")
+uiGui.Name = "AstroHubUI"
+uiGui.ResetOnSpawn = false
+uiGui.IgnoreGuiInset = true
+uiGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+uiGui.DisplayOrder = 5500
+do
+	local ok = pcall(function()
+		uiGui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
+	end)
+	if not ok then
+		uiGui.Parent = lp:WaitForChild("PlayerGui")
+	end
+end
+Astro.uiGui = uiGui
 
-local uiRefs = {}
+local ui = { tabs = {}, built = false, baseScale = 1 }
+Astro.ui = ui
 
-local function addToggle(parent, title, desc, key)
-	local el = parent:Toggle({
-		Title = title,
-		Desc = desc,
-		Value = State[key] and true or false,
-		Callback = function(value)
-			State[key] = value and true or false
-		end,
-	})
-	table.insert(uiRefs, { kind = "toggle", key = key, el = el })
-	return el
+-- Zahlen formatieren -------------------------------------------------------------
+
+local function formatNumber(v)
+	if math.abs(v - math.floor(v + 0.5)) < 0.001 then
+		return tostring(math.floor(v + 0.5))
+	end
+	return string.format("%.2f", v)
 end
 
-local function addSlider(parent, title, desc, key, minValue, maxValue, step)
-	local el = parent:Slider({
-		Title = title,
-		Desc = desc,
-		Step = step or 1,
-		Value = { Min = minValue, Max = maxValue, Default = State[key] },
-		Callback = function(value)
-			State[key] = value
-		end,
-	})
-	table.insert(uiRefs, { kind = "slider", key = key, el = el })
-	return el
-end
+-- Elemente -----------------------------------------------------------------------
 
-local function addDropdown(parent, title, desc, key, values)
-	local el = parent:Dropdown({
-		Title = title,
-		Desc = desc,
-		Values = values,
-		Value = State[key],
-		Callback = function(value)
-			if type(value) == "table" then
-				value = value[1] or value.Title or State[key]
+local function makeToggle(parent, cfg)
+	local hasDesc = cfg.Desc ~= nil and cfg.Desc ~= ""
+	local height = hasDesc and 46 or 40
+	local row = create("Frame", {
+		Name = "Toggle_" .. tostring(cfg.Key or cfg.Title),
+		Size = UDim2.new(1, 0, 0, height),
+		BackgroundColor3 = P.row,
+		BorderSizePixel = 0,
+	}, parent)
+	corner(row, 10)
+	stroke(row, P.rowLine, 1, 0.5)
+	local title = label(row, {
+		Position = UDim2.fromOffset(12, hasDesc and 5 or 0),
+		Size = UDim2.new(1, -64, 0, hasDesc and 18 or height),
+		Text = cfg.Title or "",
+		TextSize = 13,
+		Font = Enum.Font.GothamMedium,
+	})
+	if hasDesc then
+		label(row, {
+			Position = UDim2.fromOffset(12, 22),
+			Size = UDim2.new(1, -64, 0, 15),
+			Text = cfg.Desc,
+			TextSize = 11,
+			TextColor3 = P.dim,
+		})
+	end
+	local switch = create("Frame", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -10, 0.5, 0),
+		Size = UDim2.fromOffset(36, 20),
+		BackgroundColor3 = P.track,
+		BorderSizePixel = 0,
+	}, row)
+	corner(switch, 999)
+	local swGrad = gradient(switch, P.cyan, P.violet, 0)
+	local knob = create("Frame", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 2, 0.5, 0),
+		Size = UDim2.fromOffset(16, 16),
+		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+		BorderSizePixel = 0,
+	}, switch)
+	corner(knob, 999)
+	local hit = create("TextButton", {
+		Size = UDim2.new(1, 0, 1, 0),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+	}, row)
+
+	local value = cfg.Value and true or false
+	local function visual(animate)
+		swGrad.Enabled = value
+		knob.BackgroundColor3 = value and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(190, 200, 225)
+		local goal = value and UDim2.new(0, 18, 0.5, 0) or UDim2.new(0, 2, 0.5, 0)
+		if animate and TweenService then
+			local tw = TweenService:Create(knob, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = goal })
+			if tw then
+				tw:Play()
+				return
 			end
-			if value ~= nil then
-				State[key] = value
-			end
-		end,
-	})
-	table.insert(uiRefs, { kind = "dropdown", key = key, el = el })
-	return el
-end
-
-local function resetSettings()
-	for key, value in pairs(DEFAULTS) do
-		State[key] = value
-	end
-	for _, ref in ipairs(uiRefs) do
-		local value = DEFAULTS[ref.key]
-		if ref.kind == "toggle" then
-			pcall(function()
-				ref.el:Set(value and true or false)
-			end)
-		elseif ref.kind == "slider" then
-			pcall(function()
-				ref.el:Set(value)
-			end)
-		elseif ref.kind == "dropdown" then
-			pcall(function()
-				ref.el:Select({ value })
-			end)
 		end
+		knob.Position = goal
 	end
-end
+	visual(false)
 
--- Tab: Main ------------------------------------------------------------------------
-
-local function buildMain(tab, ctx)
-	local displayName = lp.DisplayName
-	if type(displayName) ~= "string" or displayName == "" then
-		displayName = lp.Name
-	end
-	local planText = "Free"
-	local isPremium = lp.MembershipType == Enum.MembershipType.Premium
-	if isPremium then
-		planText = "Premium"
-	end
-
-	local profile = tab:Section({
-		Title = "Profil",
-		Desc = "Dein Spieler auf einen Blick",
-		Icon = "user",
-		Box = true,
-		BoxBorder = true,
-		Opened = true,
-	})
-	local userId = tostring(lp.UserId)
-	local titleName = displayName
-	if lp.Name ~= displayName then
-		titleName = displayName .. "  (@" .. lp.Name .. ")"
-	end
-	profile:Paragraph({
-		Title = titleName,
-		Desc = "User-ID: " .. userId .. "  ·  Plan: " .. planText,
-		Image = "rbxthumb://type=AvatarHeadShot&id=" .. userId .. "&w=150&h=150",
-		ImageSize = 40,
-	})
-	profile:Paragraph({
-		Title = "Plan / Mitgliedschaft",
-		Desc = planText .. "   ·   Status: Online",
-	})
-	profile:Paragraph({
-		Title = "User-ID",
-		Desc = userId,
-	})
-	profile:Paragraph({
-		Title = "Account-Alter",
-		Desc = tostring(lp.AccountAge) .. " Tage",
-	})
-	profile:Paragraph({
-		Title = "Spieler im Server",
-		Desc = tostring(#Players:GetPlayers()),
-	})
-	profile:Paragraph({
-		Title = "Spiel",
-		Desc = (game.Name ~= "" and game.Name) or "Roblox",
-	})
-
-	local live = tab:Section({
-		Title = "Live-Status",
-		Desc = "Aktualisiert sich automatisch",
-		Icon = "activity",
-		Box = true,
-		BoxBorder = true,
-		Opened = true,
-	})
-	local liveServer = live:Paragraph({
-		Title = "Server & Ziele",
-		Desc = "Spieler: –  ·  Bots: –  ·  ESP-Ziele: –",
-	})
-	local liveAim = live:Paragraph({
-		Title = "Aktives Ziel",
-		Desc = "Kein Ziel im Sichtfeld",
-	})
-	local livePerf = live:Paragraph({
-		Title = "Leistung",
-		Desc = "FPS: –",
-	})
-	Astro.onStats(function(stats)
-		if liveServer.SetDesc then
-			liveServer:SetDesc("Spieler: " .. tostring(stats.players) .. "  ·  Bots: " .. tostring(stats.bots) .. "  ·  ESP-Ziele: " .. tostring(stats.targets))
-		end
-		if liveAim.SetDesc then
-			local aimText = "Kein Ziel im Sichtfeld"
-			if stats.aimTarget and stats.aimTarget ~= "" then
-				aimText = stats.aimTarget
-				if stats.aimPx then
-					aimText = aimText .. string.format("  ·  %.0f px vom Fadenkreuz", stats.aimPx)
-				end
-			end
-			liveAim:SetDesc(aimText)
-		end
-		if livePerf.SetDesc then
-			livePerf:SetDesc("FPS: " .. tostring(stats.fps) .. "  ·  Aimbot: " .. (stats.aimOn and "AN" or "AUS") .. "  ·  ESP: " .. (stats.espOn and "AN" or "AUS"))
+	hit.Activated:Connect(function()
+		value = not value
+		visual(true)
+		if cfg.Callback then
+			cfg.Callback(value)
 		end
 	end)
-
-	local quick = tab:Section({
-		Title = "Schnellzugriff",
-		Desc = "Steuerung direkt vom Dashboard",
-		Icon = "zap",
-		Box = true,
-		BoxBorder = true,
-		Opened = true,
-	})
-	addToggle(quick, "Aimbot an/aus", "Kamera zieht zum nächsten Ziel", "aimOn")
-	addToggle(quick, "ESP an/aus", "Kisten, Namen, Linien & Leuchten", "espOn")
-	addToggle(quick, "Bots/NPCs einbeziehen", "Zombies und Trainings-Bots", "aimNpc")
-
-	tab:Section({
-		Title = "Über Astro Hub",
-		Desc = "Astro Hub v"
-			.. CONFIG.Version
-			.. " ist das Dashboard für GUILD WARS. Das runde Toggle-Symbol bleibt immer sichtbar: Antippen öffnet und schließt das Fenster, Ziehen verschiebt es. Die FPS-Anzeige oben bleibt ebenfalls immer sichtbar.",
-		Icon = "sparkles",
-		TextSize = 16,
-	})
-end
-
--- Tab: Aimbot ----------------------------------------------------------------------
-
-local function buildAimbot(tab)
-	local s1 = tab:Section({
-		Title = "Zielhilfe",
-		Desc = "Die Kamera zieht zum Ziel im Kreis, bleibt am Ziel (Hysterese) und rastet nahe der Mitte ein.",
-		Icon = "crosshair",
-		Box = true,
-		BoxBorder = true,
-		Opened = true,
-	})
-	addToggle(s1, "Aimbot an", nil, "aimOn")
-	addToggle(s1, "Nur bei Rechtsklick halten (PC)", "Mobil: aus lassen", "aimHold")
-	addToggle(s1, "Fadenkreuz-Kreis zeigen", nil, "aimCircle")
-
-	local s2 = tab:Section({
-		Title = "Ziel-Suche",
-		Icon = "search",
-		Box = true,
-		BoxBorder = true,
-		Opened = true,
-	})
-	addSlider(s2, "Sichtfeld (FOV)", "Kreisradius in Pixeln bei 720p", "aimFov", 30, 500, 5)
-	addSlider(s2, "Glättung", "0.05 = sehr schnell, 1 = langsam", "aimSmooth", 0.05, 1, 0.05)
-	addSlider(s2, "Reichweite", "Max. Entfernung in Studs", "aimRange", 50, 1500, 25)
-	addDropdown(s2, "Zielpunkt", "Wohin die Kamera zielt", "aimPart", { "Kopf", "Brust", "Körper" })
-
-	local s3 = tab:Section({
-		Title = "Filter",
-		Icon = "filter",
-		Box = true,
-		BoxBorder = true,
-		Opened = true,
-	})
-	addToggle(s3, "Nur Gegner (Team-Prüfung)", "Standardmäßig aus", "aimTeam")
-	addToggle(s3, "Sichtlinie prüfen (Wand-Check)", nil, "aimWall")
-	addToggle(s3, "Bots/NPCs einbeziehen", "Zombies und Trainings-Bots", "aimNpc")
-end
-
--- Tab: ESP -------------------------------------------------------------------------
-
-local function buildEsp(tab)
-	local s1 = tab:Section({
-		Title = "Spieler-Ansicht",
-		Desc = "Gegner rot, eigenes Team blau, Bots orange.",
-		Icon = "eye",
-		Box = true,
-		BoxBorder = true,
-		Opened = true,
-	})
-	addToggle(s1, "ESP an", "Zeichnet Spieler und Bots auf dem Bildschirm", "espOn")
-	addToggle(s1, "Nur Gegner (Team-Prüfung)", "Standardmäßig aus", "espTeam")
-	addToggle(s1, "Bots/NPCs einbeziehen", "Zombies und Trainings-Bots", "espNpc")
-	addToggle(s1, "Leuchten (Highlight)", nil, "espGlow")
-	addSlider(s1, "Max. Distanz", "In Studs", "espDist", 100, 1500, 25)
-
-	local s2 = tab:Section({
-		Title = "Anzeige",
-		Icon = "monitor",
-		Box = true,
-		BoxBorder = true,
-		Opened = true,
-	})
-	addToggle(s2, "Kiste (Box)", nil, "espBox")
-	addToggle(s2, "Lebensbalken", nil, "espHealth")
-	addToggle(s2, "Name & Distanz", nil, "espName")
-	addToggle(s2, "Linie zur Mitte (Tracer)", nil, "espTracer")
-end
-
--- Tab: Optionen --------------------------------------------------------------------
-
-local function buildSettings(tab, ctx)
-	local window = ctx.window
-	local WindUI = ctx.windui
-
-	local s1 = tab:Section({
-		Title = "Allgemein",
-		Icon = "settings",
-		Box = true,
-		BoxBorder = true,
-		Opened = true,
-	})
-	s1:Button({
-		Title = "Fenster zentrieren",
-		Icon = "focus",
-		Callback = function()
-			if window.SetToTheCenter then
-				pcall(function()
-					window:SetToTheCenter()
-				end)
-			end
-		end,
-	})
-	s1:Button({
-		Title = "Toggle zurücksetzen",
-		Icon = "move",
-		Callback = function()
-			Astro.resetToggle()
-		end,
-	})
-	s1:Button({
-		Title = "Einstellungen zurücksetzen",
-		Icon = "rotate-ccw",
-		Color = Color3.fromRGB(92, 200, 255),
-		Callback = function()
-			resetSettings()
-			WindUI:Notify({
-				Title = "Zurückgesetzt",
-				Content = "Alle Einstellungen sind wieder auf Standard.",
-				Icon = "solar:refresh-bold",
-				Duration = 4,
-			})
-		end,
-	})
-
-	tab:Section({
-		Title = "Toggle-Bild",
-		Desc = "Eigenes Bild: in Teil 1 bei CONFIG.ToggleImage eine rbxassetid://… oder https://… eintragen. Leer = eingebautes Astro-Symbol. Das Toggle-Symbol bleibt immer sichtbar und lässt sich mit Finger oder Maus verschieben.",
-		Icon = "image",
-		TextSize = 16,
-	})
-
-	local s3 = tab:Section({
-		Title = "Diagnose",
-		Icon = "activity",
-		Box = true,
-		BoxBorder = true,
-		Opened = true,
-	})
-	local diagEl = s3:Paragraph({
-		Title = "Status",
-		Desc = Astro.status.diag,
-	})
-	s3:Button({
-		Title = "Diagnose als Meldung anzeigen",
-		Icon = "bell",
-		Callback = function()
-			WindUI:Notify({
-				Title = "Diagnose",
-				Content = Astro.status.diag,
-				Icon = "solar:info-circle-bold",
-				Duration = 8,
-			})
-		end,
-	})
-	ctx.setDiag(diagEl)
-
-	tab:Section({
-		Title = "Version",
-		Desc = "Astro Hub v"
-			.. CONFIG.Version
-			.. " · WindUI · Profil, Aimbot und ESP. Silent Aim folgt, sobald die Dumper-Daten da sind.",
-		Icon = "info",
-		TextSize = 16,
-	})
-end
-
-Astro.registerTab({ id = "main", title = "Main", icon = "user", build = buildMain })
-Astro.registerTab({ id = "aimbot", title = "Aimbot", icon = "crosshair", build = buildAimbot })
-Astro.registerTab({ id = "esp", title = "ESP", icon = "eye", build = buildEsp })
-Astro.registerTab({ id = "settings", title = "Optionen", icon = "settings", build = buildSettings })
-
--- Fenster erstellen ----------------------------------------------------------------
-
-function Astro.mount()
-	if Astro.mounted then
-		return
-	end
-	Astro.mounted = true
-	local WindUI = Astro.WindUI or Astro.loadWindUI()
-	if not WindUI then
-		Astro.setDiag("WindUI konnte nicht geladen werden")
-		return
-	end
-	Astro.WindUI = WindUI
-	local themeOk = Astro.applyTheme(WindUI)
-	local themeName = if themeOk then "Astro" else "Dark"
-
-	local windowConfig = {
-		Title = "Astro Hub – Made with Love",
-		Author = "Premium Dashboard · v" .. CONFIG.Version,
-		Icon = "sparkles",
-		Theme = themeName,
-		Folder = "AstroHub",
-		Size = UDim2.fromOffset(700, 470),
-		MinSize = Vector2.new(320, 280),
-		MaxSize = Vector2.new(920, 620),
-		Resizable = true,
-		AutoScale = true,
-		NewElements = true,
-		HideSearchBar = true,
-		SideBarWidth = 180,
-		Topbar = { Height = 48, ButtonsType = "Mac" },
-		ToggleKey = Enum.KeyCode.RightShift,
-		OpenButton = { Enabled = false },
-		User = { Enabled = true },
-	}
-	local okCreate, window = pcall(function()
-		return WindUI:CreateWindow(windowConfig)
+	hit.MouseEnter:Connect(function()
+		row.BackgroundColor3 = P.rowHover
 	end)
-	if (not okCreate or not window) and themeName ~= "Dark" then
-		warn("[Astro Hub] Astro-Theme fehlgeschlagen: " .. tostring(window) .. " – nutze Dark")
-		windowConfig.Theme = "Dark"
-		okCreate, window = pcall(function()
-			return WindUI:CreateWindow(windowConfig)
-		end)
-	end
-	if not okCreate or not window then
-		warn("[Astro Hub] Fenster konnte nicht erstellt werden: " .. tostring(window))
-		Astro.setDiag("Fenster konnte nicht erstellt werden: " .. tostring(window))
-		return
-	end
-	Astro.window = window
-	Astro.toggleWindow = function()
-		window:Toggle()
-	end
+	hit.MouseLeave:Connect(function()
+		row.BackgroundColor3 = P.row
+	end)
 
-	local ctx = {
-		window = window,
-		windui = WindUI,
-		setDiag = function(el)
-			Astro.diagElement = el
-			Astro.diagUpdater = function(text)
-				if el and el.SetDesc then
-					el:SetDesc(text)
-				end
-			end
-			Astro.diagUpdater(Astro.status.diag)
-		end,
-	}
+	local element = { value = value, row = row, title = title }
+	function element:Set(v)
+		value = v and true or false
+		visual(false)
+	end
+	return element
+end
 
-	for _, def in ipairs(Astro.tabs) do
-		local ok, tab = pcall(function()
-			return window:Tab({ Title = def.title, Icon = def.icon })
-		end)
-		if ok and tab then
-			local built, err = pcall(def.build, tab, ctx)
-			if not built then
-				warn("[Astro Hub] Tab-Fehler " .. def.id .. ": " .. tostring(err))
-				Astro.setDiag("Tab-Fehler " .. def.id .. ": " .. tostring(err))
-			end
+local function makeSlider(parent, cfg)
+	local minV = tonumber(cfg.Min) or 0
+	local maxV = tonumber(cfg.Max) or 100
+	local step = tonumber(cfg.Step) or 1
+	local row = create("Frame", {
+		Name = "Slider_" .. tostring(cfg.Key or cfg.Title),
+		Size = UDim2.new(1, 0, 0, 46),
+		BackgroundColor3 = P.row,
+		BorderSizePixel = 0,
+	}, parent)
+	corner(row, 10)
+	stroke(row, P.rowLine, 1, 0.5)
+	label(row, {
+		Position = UDim2.fromOffset(12, 5),
+		Size = UDim2.new(1, -80, 0, 16),
+		Text = cfg.Title or "",
+		TextSize = 13,
+		Font = Enum.Font.GothamMedium,
+	})
+	local valueLabel = label(row, {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -12, 0, 5),
+		Size = UDim2.fromOffset(70, 16),
+		Text = "",
+		TextSize = 12,
+		TextColor3 = P.cyan,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Font = Enum.Font.GothamBold,
+	})
+	local track = create("Frame", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 12, 0, 34),
+		Size = UDim2.new(1, -24, 0, 6),
+		BackgroundColor3 = P.track,
+		BorderSizePixel = 0,
+	}, row)
+	corner(track, 999)
+	local fill = create("Frame", {
+		Size = UDim2.new(0, 0, 1, 0),
+		BackgroundColor3 = P.cyan,
+		BorderSizePixel = 0,
+	}, track)
+	corner(fill, 999)
+	gradient(fill, P.cyan, P.violet, 0)
+	local knob = create("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0, 0, 0.5, 0),
+		Size = UDim2.fromOffset(14, 14),
+		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+		BorderSizePixel = 0,
+	}, track)
+	corner(knob, 999)
+	local hit = create("TextButton", {
+		Name = "SliderHit_" .. tostring(cfg.Key or cfg.Title),
+		Position = UDim2.new(0, 0, 0, 22),
+		Size = UDim2.new(1, 0, 0, 24),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+	}, row)
+
+	local value = tonumber(cfg.Default) or minV
+	local function visual()
+		local frac = 0
+		if maxV > minV then
+			frac = math.clamp((value - minV) / (maxV - minV), 0, 1)
+		end
+		fill.Size = UDim2.new(frac, 0, 1, 0)
+		knob.Position = UDim2.new(frac, 0, 0.5, 0)
+		if cfg.Format then
+			valueLabel.Text = cfg.Format(value)
 		else
-			warn("[Astro Hub] Tab konnte nicht erstellt werden: " .. def.id .. " " .. tostring(tab))
+			valueLabel.Text = formatNumber(value)
 		end
 	end
 
-	pcall(function()
-		window:Tag({
-			Title = "v" .. CONFIG.Version,
-			Icon = "sparkles",
-			Color = Color3.fromRGB(27, 36, 64),
-			Border = true,
-		})
+	local dragging = false
+	local function fromInput(input)
+		local trackX = track.AbsolutePosition.X
+		local trackW = track.AbsoluteSize.X
+		if trackW <= 0 then
+			return
+		end
+		local frac = math.clamp((input.Position.X - trackX) / trackW, 0, 1)
+		local raw = minV + frac * (maxV - minV)
+		if step > 0 then
+			raw = math.floor(raw / step + 0.5) * step
+		end
+		raw = math.clamp(raw, minV, maxV)
+		raw = math.floor(raw * 100 + 0.5) / 100
+		if raw ~= value then
+			value = raw
+			visual()
+			if cfg.Callback then
+				cfg.Callback(value)
+			end
+		end
+	end
+	hit.InputBegan:Connect(function(input)
+		local t = input.UserInputType
+		if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then
+			dragging = true
+			fromInput(input)
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if not dragging then
+			return
+		end
+		local t = input.UserInputType
+		if t == Enum.UserInputType.MouseMovement or t == Enum.UserInputType.Touch then
+			fromInput(input)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if not dragging then
+			return
+		end
+		local t = input.UserInputType
+		if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+	visual()
+
+	local element = { value = value, row = row }
+	function element:Set(v)
+		value = tonumber(v) or minV
+		visual()
+	end
+	return element
+end
+
+local function makeDropdown(parent, cfg)
+	local values = cfg.Values or {}
+	local value = cfg.Value or values[1] or ""
+	local row = create("Frame", {
+		Name = "Dropdown_" .. tostring(cfg.Key or cfg.Title),
+		Size = UDim2.new(1, 0, 0, 40),
+		BackgroundColor3 = P.row,
+		BorderSizePixel = 0,
+	}, parent)
+	corner(row, 10)
+	stroke(row, P.rowLine, 1, 0.5)
+	label(row, {
+		Position = UDim2.fromOffset(12, 0),
+		Size = UDim2.new(1, -150, 1, 0),
+		Text = cfg.Title or "",
+		TextSize = 13,
+		Font = Enum.Font.GothamMedium,
+	})
+	local btn = create("TextButton", {
+		Name = "DropdownBtn_" .. tostring(cfg.Key or cfg.Title),
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -8, 0.5, 0),
+		Size = UDim2.fromOffset(122, 26),
+		BackgroundColor3 = P.card,
+		Text = "",
+		AutoButtonColor = false,
+	}, row)
+	corner(btn, 8)
+	stroke(btn, P.cyan, 1, 0.65)
+	local btnText = label(btn, {
+		Position = UDim2.fromOffset(10, 0),
+		Size = UDim2.new(1, -28, 1, 0),
+		Text = tostring(value),
+		TextSize = 12,
+		Font = Enum.Font.GothamMedium,
+	})
+	label(btn, {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -8, 0.5, 0),
+		Size = UDim2.fromOffset(14, 14),
+		Text = "▾",
+		TextSize = 12,
+		TextColor3 = P.cyan,
+		TextXAlignment = Enum.TextXAlignment.Right,
+	})
+
+	local popup = nil
+	local function closePopup()
+		if popup then
+			popup:Destroy()
+			popup = nil
+		end
+	end
+	local function openPopup()
+		closePopup()
+		local layer = ui.popupLayer
+		if not layer then
+			return
+		end
+		local absPos = btn.AbsolutePosition
+		local absSize = btn.AbsoluteSize
+		local listW = math.max(absSize.X, 122)
+		local frame = create("Frame", {
+			Size = UDim2.fromOffset(listW, #values * 28 + 8),
+			Position = UDim2.fromOffset(math.floor(absPos.X), math.floor(absPos.Y + absSize.Y + 4)),
+			BackgroundColor3 = P.card,
+			BorderSizePixel = 0,
+		}, layer)
+		corner(frame, 10)
+		stroke(frame, P.cyan, 1, 0.45)
+		for index, option in ipairs(values) do
+			local item = create("TextButton", {
+				Position = UDim2.fromOffset(4, 4 + (index - 1) * 28),
+				Size = UDim2.new(1, -8, 0, 26),
+				BackgroundColor3 = P.row,
+				BackgroundTransparency = 1,
+				Text = "",
+				AutoButtonColor = false,
+			}, frame)
+			corner(item, 7)
+			local itemLabel = label(item, {
+				Position = UDim2.fromOffset(8, 0),
+				Size = UDim2.new(1, -16, 1, 0),
+				Text = tostring(option),
+				TextSize = 12,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				TextColor3 = (option == value) and P.cyan or P.text,
+			})
+			item.MouseEnter:Connect(function()
+				item.BackgroundTransparency = 0.4
+			end)
+			item.MouseLeave:Connect(function()
+				item.BackgroundTransparency = 1
+			end)
+			item.Activated:Connect(function()
+				value = option
+				btnText.Text = tostring(option)
+				closePopup()
+				if cfg.Callback then
+					cfg.Callback(option)
+				end
+			end)
+		end
+		popup = frame
+	end
+	btn.Activated:Connect(function()
+		if popup then
+			closePopup()
+		else
+			openPopup()
+		end
 	end)
 
-	pcall(function()
-		WindUI:Notify({
-			Title = "Astro Hub geladen",
-			Content = "v" .. CONFIG.Version .. " · Toggle antippen für das Menü · FPS oben",
-			Icon = "solar:bell-bold",
-			Duration = 5,
-		})
+	local element = { value = value, row = row }
+	function element:Set(v)
+		value = v
+		btnText.Text = tostring(v)
+	end
+	function element:Close()
+		closePopup()
+	end
+	return element
+end
+
+local function makeButton(parent, cfg)
+	local btn = create("TextButton", {
+		Name = "Btn_" .. tostring(cfg.Id or cfg.Title or "action"),
+		Size = UDim2.new(1, 0, 0, 34),
+		BackgroundColor3 = cfg.Color or P.cyan,
+		BorderSizePixel = 0,
+		Text = "",
+		AutoButtonColor = false,
+	}, parent)
+	corner(btn, 10)
+	gradient(btn, cfg.Color or P.cyan, P.violet, 0)
+	stroke(btn, Color3.fromRGB(255, 255, 255), 1, 0.75)
+	label(btn, {
+		Size = UDim2.new(1, 0, 1, 0),
+		Text = cfg.Title or "OK",
+		TextSize = 13,
+		Font = Enum.Font.GothamBold,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextColor3 = P.ink,
+	})
+	btn.Activated:Connect(function()
+		if cfg.Callback then
+			pcall(cfg.Callback)
+		end
 	end)
+	return btn
+end
+
+local function makeParagraph(parent, cfg)
+	local row = create("Frame", {
+		Name = "Paragraph",
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundColor3 = P.row,
+		BorderSizePixel = 0,
+	}, parent)
+	corner(row, 10)
+	stroke(row, P.rowLine, 1, 0.6)
+	create("UIPadding", {
+		PaddingTop = UDim.new(0, 8),
+		PaddingBottom = UDim.new(0, 8),
+		PaddingLeft = UDim.new(0, 12),
+		PaddingRight = UDim.new(0, 12),
+	}, row)
+
+	local title, desc, image
+	if cfg.Image then
+		local imageSize = cfg.ImageSize or 40
+		local hList = create("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			Padding = UDim.new(0, 10),
+		}, row)
+		image = create("ImageLabel", {
+			Size = UDim2.fromOffset(imageSize, imageSize),
+			BackgroundTransparency = 1,
+			Image = cfg.Image,
+			ScaleType = Enum.ScaleType.Crop,
+			LayoutOrder = 1,
+		}, row)
+		corner(image, 10)
+		stroke(image, P.cyan, 1, 0.6)
+		local col = create("Frame", {
+			Size = UDim2.new(1, -(imageSize + 10), 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundTransparency = 1,
+			LayoutOrder = 2,
+		}, row)
+		create("UIListLayout", {
+			FillDirection = Enum.FillDirection.Vertical,
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			Padding = UDim.new(0, 2),
+		}, col)
+		title = label(col, { Size = UDim2.new(1, 0, 0, 18), Text = cfg.Title or "", TextSize = 13, Font = Enum.Font.GothamBold, LayoutOrder = 1 })
+		desc = label(col, { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Text = cfg.Desc or "", TextSize = 11, TextColor3 = P.dim, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, LayoutOrder = 2 })
+	else
+		create("UIListLayout", {
+			FillDirection = Enum.FillDirection.Vertical,
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			Padding = UDim.new(0, 2),
+		}, row)
+		title = label(row, { Size = UDim2.new(1, 0, 0, 18), Text = cfg.Title or "", TextSize = 13, Font = Enum.Font.GothamBold, LayoutOrder = 1 })
+		desc = label(row, { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Text = cfg.Desc or "", TextSize = 11, TextColor3 = P.dim, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, LayoutOrder = 2 })
+	end
+
+	local element = { row = row }
+	function element:SetDesc(text)
+		desc.Text = tostring(text or "")
+	end
+	function element:SetTitle(text)
+		title.Text = tostring(text or "")
+	end
+	return element
+end
+
+-- Sektion in einem Tab -----------------------------------------------------------
+
+local function makeSection(tabObj, cfg, order)
+	local section = create("Frame", {
+		Name = "Section_" .. tostring(cfg.Title or "section"),
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1,
+		LayoutOrder = order,
+	}, tabObj.frame)
+
+	local header = create("Frame", {
+		Size = UDim2.new(1, 0, 0, cfg.Desc and 38 or 26),
+		BackgroundTransparency = 1,
+		LayoutOrder = 1,
+	}, section)
+	local bar = create("Frame", {
+		Size = UDim2.fromOffset(3, 16),
+		Position = UDim2.fromOffset(1, cfg.Desc and 3 or 5),
+		BackgroundColor3 = P.cyan,
+		BorderSizePixel = 0,
+	}, header)
+	corner(bar, 999)
+	gradient(bar, P.cyan, P.violet, 90)
+	label(header, {
+		Position = UDim2.fromOffset(12, 1),
+		Size = UDim2.new(1, -16, 0, 18),
+		Text = cfg.Title or "",
+		TextSize = 14,
+		Font = Enum.Font.GothamBold,
+	})
+	if cfg.Desc then
+		label(header, {
+			Position = UDim2.fromOffset(12, 19),
+			Size = UDim2.new(1, -16, 0, 15),
+			Text = cfg.Desc,
+			TextSize = 11,
+			TextColor3 = P.dim,
+		})
+	end
+
+	local body = create("Frame", {
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundColor3 = P.card,
+		BorderSizePixel = 0,
+		LayoutOrder = 2,
+		Visible = cfg.Opened ~= false,
+	}, section)
+	corner(body, 12)
+	stroke(body, P.cardLine, 1, 0.6)
+	create("UIPadding", {
+		PaddingTop = UDim.new(0, 6),
+		PaddingBottom = UDim.new(0, 6),
+		PaddingLeft = UDim.new(0, 6),
+		PaddingRight = UDim.new(0, 6),
+	}, body)
+	create("UIListLayout", {
+		FillDirection = Enum.FillDirection.Vertical,
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Padding = UDim.new(0, 4),
+	}, body)
+	-- Höhe des Kopfes + Innenabstand als Layout-Abstand
+	create("Frame", { Size = UDim2.new(1, 0, 0, 4), BackgroundTransparency = 1, LayoutOrder = 0 }, section)
+
+	local sectionObj = { body = body, elements = body }
+	function sectionObj:Toggle(c)
+		return makeToggle(body, c or {})
+	end
+	function sectionObj:Slider(c)
+		return makeSlider(body, c or {})
+	end
+	function sectionObj:Dropdown(c)
+		return makeDropdown(body, c or {})
+	end
+	function sectionObj:Button(c)
+		return makeButton(body, c or {})
+	end
+	function sectionObj:Paragraph(c)
+		return makeParagraph(body, c or {})
+	end
+	return sectionObj
 end
