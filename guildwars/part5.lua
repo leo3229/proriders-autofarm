@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v4.1 · Teil 5/5 · Logik: Ziele, Aimbot, ESP, Status, Beenden
+--  ASTRO HUB · v5.0 · Teil 5/6 · Logik: Ziele, Aimbot, ESP, Status, Beenden
 -- ============================================================================
 
 local Players = game:GetService("Players")
@@ -239,13 +239,13 @@ local function hasLineOfSight(camPos, targetPos, targetChar)
 	return hit == nil
 end
 
-local function aimPointFor(char, root, head)
-	if State.aimPart == "Kopf" then
+local function aimPointFor(char, root, head, partName)
+	if partName == "Kopf" then
 		if head then
 			return head.Position
 		end
 		return root.Position + Vector3.new(0, 2, 0)
-	elseif State.aimPart == "Brust" then
+	elseif partName == "Brust" then
 		local torso = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
 		if torso and torso:IsA("BasePart") then
 			return torso.Position
@@ -272,7 +272,16 @@ local function findAimTarget(cam, viewport)
 			local char, root, head = target.model, target.root, target.head
 			local dist = (root.Position - camPos).Magnitude
 			if dist <= State.aimRange then
-				local point = aimPointFor(char, root, head)
+				local point = aimPointFor(char, root, head, State.aimPart)
+				local lead = tonumber(State.aimPredict) or 0
+				if lead > 0 then
+					local okV, vel = pcall(function()
+						return root.AssemblyLinearVelocity
+					end)
+					if okV and vel then
+						point = point + vel * lead
+					end
+				end
 				local sp = cam:WorldToViewportPoint(point)
 				if sp.Z and sp.Z > 0.1 then
 					local dx, dy = sp.X - centerX, sp.Y - centerY
@@ -366,6 +375,14 @@ local function onAimStep(dt)
 		noteError("Aimbot", err)
 	end
 end
+
+-- Schnittstelle fuer Teil 6 (Silent Aim)
+Astro.api = {
+	getTargets = getTargets,
+	isTeammate = isTeammate,
+	hasLineOfSight = hasLineOfSight,
+	aimPointFor = aimPointFor,
+}
 
 -- ESP ----------------------------------------------------------------------------
 
@@ -733,6 +750,9 @@ task.spawn(function()
 			"ESP: " .. (if State.espOn then "AN" else "AUS"),
 			"FPS: " .. tostring(fps),
 		}
+		if Astro.silentStatus then
+			table.insert(parts, Astro.silentStatus())
+		end
 		if hasAim and aimState.name then
 			table.insert(parts, "Ziel: " .. aimState.name)
 		end
@@ -757,6 +777,11 @@ end
 
 local function unload()
 	alive = false
+	pcall(function()
+		if Astro.uninstallSilent then
+			Astro.uninstallSilent()
+		end
+	end)
 	pcall(function()
 		RunService:UnbindFromRenderStep(AIM_STEP)
 	end)
