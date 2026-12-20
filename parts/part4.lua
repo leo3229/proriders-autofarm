@@ -601,3 +601,9 @@ local function tick(dt, now)
 		notify("Roller gefunden", "Auto Farm fährt los – Lenkmodus wird getestet.")
 	end
 
+	if pausedStuck then
+		releaseMovementKeys()
+		setStatus("Festgefahren – bitte Roller neu setzen", "error")
+		return
+	end
+

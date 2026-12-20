@@ -194,7 +194,7 @@ local function clickWorldPart(part)
 	end)
 end
 
-local function tryAutoMount(now)
+tryAutoMount = function(now)
 	local character = localPlayer.Character
 	if not character then
 		return
@@ -282,6 +282,8 @@ local function tryAutoMount(now)
 		pressKey(Enum.KeyCode.E, 0.3)
 	end
 end
+
+end -- do (Auto-Mount)
 
 -- Routes, recording and route line ---------------------------------------------
 
