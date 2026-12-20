@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v3.1 · GUILD WARS
+--  ASTRO HUB · v3.2 · GUILD WARS
 --  Teil 1/3 · Kern, WindUI-Loader, Astro-Theme, Overlay (Toggle + FPS)
 -- ============================================================================
 
@@ -20,16 +20,16 @@ local lp = Players.LocalPlayer
 local CONFIG = {
 	ToggleImage = "",
 	ToggleSize = 56,
-	Version = "3.1",
+	Version = "3.2",
 }
 
 local DEFAULTS = {
 	aimOn = true,
 	aimHold = false,
 	aimCircle = true,
-	aimFov = 150,
-	aimSmooth = 0.35,
-	aimRange = 600,
+	aimFov = 180,
+	aimSmooth = 0.3,
+	aimRange = 800,
 	aimPart = "Kopf",
 	aimTeam = false,
 	aimWall = false,
@@ -350,6 +350,18 @@ function Astro.registerTab(def)
 	table.insert(Astro.tabs, def)
 end
 
+Astro.statListeners = {}
+
+function Astro.onStats(fn)
+	table.insert(Astro.statListeners, fn)
+end
+
+function Astro.pushStats(stats)
+	for _, fn in ipairs(Astro.statListeners) do
+		pcall(fn, stats)
+	end
+end
+
 local WINDUI_URLS = {
 	"https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua",
 	"https://cdn.jsdelivr.net/gh/Footagesus/WindUI@main/dist/main.lua",
@@ -404,6 +416,7 @@ function Astro.applyTheme(WindUI)
 			{ 0, Color3.fromRGB(14, 19, 40) },
 			{ 100, Color3.fromRGB(21, 26, 56) },
 		}, 90)
+		local tabGrad = makeGradient({ { 0, cyan }, { 100, violet } }, 45)
 		WindUI:AddTheme({
 			Name = "Astro",
 			Background = bgGrad or Color3.fromRGB(10, 13, 26),
@@ -429,6 +442,44 @@ function Astro.applyTheme(WindUI)
 			WindowTopbarAuthor = Color3.fromRGB(154, 166, 200),
 			WindowTopbarIcon = Color3.fromRGB(127, 216, 255),
 			WindowTopbarButtonIcon = Color3.fromRGB(205, 216, 245),
+			Hover = Color3.fromRGB(38, 50, 92),
+			ElementBackgroundHover = Color3.fromRGB(28, 37, 72),
+			ElementTitle = Color3.fromRGB(242, 245, 255),
+			ElementDesc = Color3.fromRGB(156, 168, 202),
+			ElementIcon = Color3.fromRGB(127, 216, 255),
+			TabBackground = Color3.fromRGB(92, 200, 255),
+			TabBackgroundHoverTransparency = 0.9,
+			TabBackgroundActive = tabGrad or cyan,
+			TabBackgroundActiveTransparency = 0.8,
+			TabText = Color3.fromRGB(242, 245, 255),
+			TabTextTransparency = 0.35,
+			TabTextTransparencyActive = 0,
+			TabIcon = Color3.fromRGB(127, 216, 255),
+			TabIconTransparency = 0.45,
+			TabIconTransparencyActive = 0,
+			TabBorder = Color3.fromRGB(92, 200, 255),
+			TabBorderTransparencyActive = 0.55,
+			SectionBoxBackground = Color3.fromRGB(18, 25, 52),
+			SectionBoxBackgroundTransparency = 0.35,
+			SectionBoxBorder = Color3.fromRGB(58, 74, 130),
+			SectionBoxBorderTransparency = 0.55,
+			ToggleBar = Color3.fromRGB(255, 255, 255),
+			SliderThumb = Color3.fromRGB(255, 255, 255),
+			ProgressBar = cyan,
+			ProgressBarTrack = Color3.fromRGB(242, 245, 255),
+			ProgressBarTrackTransparency = 0.9,
+			ProgressBarText = Color3.fromRGB(242, 245, 255),
+			DropdownBackground = bgGrad or Color3.fromRGB(10, 13, 26),
+			DropdownTabBackground = Color3.fromRGB(21, 28, 56),
+			PopupBackground = bgGrad or Color3.fromRGB(10, 13, 26),
+			PopupTitle = Color3.fromRGB(242, 245, 255),
+			PopupContent = Color3.fromRGB(214, 222, 244),
+			PopupIcon = Color3.fromRGB(127, 216, 255),
+			Notification = bgGrad or Color3.fromRGB(10, 13, 26),
+			NotificationTitle = Color3.fromRGB(242, 245, 255),
+			NotificationContent = Color3.fromRGB(214, 222, 244),
+			Tooltip = Color3.fromRGB(24, 32, 62),
+			TooltipText = Color3.fromRGB(242, 245, 255),
 		})
 		local applied = WindUI:SetTheme("Astro")
 		if applied == nil then
