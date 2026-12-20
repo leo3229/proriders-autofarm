@@ -1,8 +1,8 @@
--- ProRiders Auto Farm v5 - Loader (WindUI, 3 Routen, Routen-Linie)
--- Laedt die 4 Teile aus diesem Repository und fuehrt sie zusammen aus.
+-- ProRiders Auto Farm v6 - Loader (WindUI, 3 Routen, Pathfinding, Bremsen, Routen-Linie)
+-- Laedt die 5 Teile aus diesem Repository und fuehrt sie zusammen aus.
 
 local BASE = "https://raw.githubusercontent.com/leo3229/proriders-autofarm/main/"
-local PARTS = 4
+local PARTS = 5
 
 local sources = {}
 for index = 1, PARTS do
