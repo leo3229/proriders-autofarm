@@ -1,3 +1,104 @@
+-- Tab "Scan"
+local ScanTab = Window:Tab({ Title = "Scan", Icon = "scan" })
+ScanTab:Section({ Title = "Raycast-Scan" })
+ScanTab:Slider({
+	Title = "Scan-Reichweite",
+	Desc = "Studs",
+	Step = 1,
+	Value = { Min = 15, Max = 60, Default = CONFIG.ScanRange },
+	Callback = function(value)
+		CONFIG.ScanRange = tonumber(value) or CONFIG.ScanRange
+	end,
+})
+ScanTab:Slider({
+	Title = "Bremsabstand",
+	Desc = "Studs – davor bremst der Roller ab",
+	Step = 1,
+	Value = { Min = 5, Max = 20, Default = CONFIG.BrakeDistance },
+	Callback = function(value)
+		CONFIG.BrakeDistance = tonumber(value) or CONFIG.BrakeDistance
+	end,
+})
+ScanTab:Slider({
+	Title = "Eingeklemmt ab",
+	Desc = "Studs – weniger freier Weg überall = zurücksetzen",
+	Step = 1,
+	Value = { Min = 2, Max = 12, Default = CONFIG.BoxedInDistance },
+	Callback = function(value)
+		CONFIG.BoxedInDistance = tonumber(value) or CONFIG.BoxedInDistance
+	end,
+})
+ScanTab:Section({ Title = "Rettung" })
+ScanTab:Slider({
+	Title = "Stuck-Tempo",
+	Desc = "Studs pro Sekunde – darunter gilt es als festgefahren",
+	Step = 0.5,
+	Value = { Min = 1, Max = 8, Default = CONFIG.StuckSpeed },
+	Callback = function(value)
+		CONFIG.StuckSpeed = tonumber(value) or CONFIG.StuckSpeed
+	end,
+})
+ScanTab:Slider({
+	Title = "Stuck-Zeit",
+	Desc = "Sekunden ohne Bewegung, bevor zurückgesetzt wird",
+	Step = 0.1,
+	Value = { Min = 1, Max = 6, Default = CONFIG.StuckTime },
+	Callback = function(value)
+		CONFIG.StuckTime = tonumber(value) or CONFIG.StuckTime
+	end,
+})
+ScanTab:Slider({
+	Title = "Rückwärts-Zeit",
+	Desc = "Sekunden",
+	Step = 0.1,
+	Value = { Min = 0.5, Max = 3, Default = CONFIG.ReverseTime },
+	Callback = function(value)
+		CONFIG.ReverseTime = tonumber(value) or CONFIG.ReverseTime
+	end,
+})
+ScanTab:Slider({
+	Title = "Max. Fehlversuche",
+	Desc = "Danach pausiert die Farm",
+	Step = 1,
+	Value = { Min = 1, Max = 10, Default = CONFIG.MaxUnstickFails },
+	Callback = function(value)
+		CONFIG.MaxUnstickFails = math.floor((tonumber(value) or CONFIG.MaxUnstickFails) + 0.5)
+	end,
+})
+ScanTab:Section({ Title = "Navigation" })
+ScanTab:Toggle({
+	Title = "Pathfinding (Map)",
+	Desc = "Berechnet den Weg um Gebäude und Wasser",
+	Value = true,
+	Callback = function(on)
+		CONFIG.UsePathfinding = on
+		invalidateNavigation()
+	end,
+})
+ScanTab:Section({ Title = "Auto-Mount" })
+ScanTab:Toggle({
+	Title = "Automatisch aufsteigen",
+	Value = true,
+	Callback = function(on)
+		CONFIG.AutoMount = on
+	end,
+})
+ScanTab:Toggle({
+	Title = "Handy → Garage → Spawn klicken",
+	Value = true,
+	Callback = function(on)
+		CONFIG.AutoUiClick = on
+	end,
+})
+ScanTab:Slider({
+	Title = "Suchradius Roller",
+	Desc = "Studs",
+	Step = 5,
+	Value = { Min = 30, Max = 400, Default = CONFIG.MountSearchRange },
+	Callback = function(value)
+		CONFIG.MountSearchRange = tonumber(value) or CONFIG.MountSearchRange
+	end,
+})
 
 -- Tab "Diagnose"
 local DiagTab = Window:Tab({ Title = "Diagnose", Icon = "activity" })
@@ -11,8 +112,8 @@ InfoTab:Paragraph({
 	Desc = "1. Roller ausfahren (Handy → Garage → Spawn) – das Skript klickt auch selbst.\n2. Auto Farm läuft sofort. Rechts-Shift schaltet es an/aus, K öffnet oder schließt das Fenster.\n3. Im Tab „Routen“ wählst du die Route. Die Linie auf dem Boden zeigt den Weg, die grüne Säule den nächsten Wegpunkt.",
 })
 InfoTab:Paragraph({
-	Title = "Routen & Linie",
-	Desc = "Die 3 Routen starten dort, wo du gerade mit dem Roller stehst. „Kleine Runde“ fährt einen kleinen Kreis, „Große Runde“ einen weiten Bogen, „Slalom“ fährt Zickzack und kommt zurück.\nEigene Route: „Aufzeichnung starten“ drücken, selbst mit dem Roller fahren, nochmal drücken. Die Punkte werden gespeichert (ProRidersRoutes.json) und beim nächsten Mal wieder geladen.\nBlockierte Wegpunkte werden nach dem Zeitlimit übersprungen.",
+	Title = "Routen, Map & Bremsen",
+	Desc = "Die 3 Routen starten dort, wo du gerade mit dem Roller stehst. „Kleine Runde“, „Große Runde“ und „Slalom“ sind feste Ziele; das Pathfinding berechnet zwischen ihnen den Weg um Gebäude und Wasser.\nDer Roller scannt die Fahrbahn in viele Richtungen, weicht Hindernissen aus und bremst rechtzeitig ab (Gas weg, dann S). Ist vorn alles dicht, setzt er zurück.\nDie erste Fahrt einer Vorgabe-Route wird gelernt: Kommt die Runde ohne Fehler durch, speichert das Skript die gefahrene Strecke (ProRidersRoutes.json) und nutzt sie ab dann als Route.\nEigene Route: „Aufzeichnung starten“, selbst fahren, nochmal drücken.",
 })
 InfoTab:Paragraph({
 	Title = "Gut zu wissen",
@@ -201,35 +302,79 @@ local function buildScanFilter(ride)
 	scanParams.FilterDescendantsInstances = scanFilter
 end
 
-local SCAN_OFFSETS = { 15, -15, 30, -30, 45, -45, 60, -60, 75, -75, 90, -90 }
-local ESCAPE_OFFSETS = { 35, -35, 60, -60, 90, -90, 120, -120, 150, -150, 180 }
+-- The corridor scan probes many directions at two heights and also checks that
+-- the ground continues (no water, no drops). This is the local "eyes" of the scooter.
+local SCAN_OFFSETS = { 0, 16, -16, 34, -34, 55, -55, 80, -80, 110, -110, 180 }
+local GROUND_PROBES = { 10, 20 }
+local SCAN_LOW_LIFT = -1.0 -- on HumanoidRootPart height: about the lower body of the scooter
+local SCAN_HIGH_LIFT = 1.6 -- about the rider's head
+local GROUND_PROBE_LIFT = 4.5
+local GROUND_PROBE_DOWN = 12
 
-local function clearance(origin, yaw)
-	local direction = dirFromYaw(yaw) * CONFIG.ScanRange
+local function flatDistance(a, b)
+	return Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude
+end
+
+local function rayDistance(origin, yaw, range)
+	local direction = dirFromYaw(yaw) * range
 	local hit = workspace:Raycast(origin, direction, scanParams)
 	if hit then
 		return hit.Distance
 	end
-	return CONFIG.ScanRange
+	return range
 end
 
-local function pickEscapeYaw(ride, baseYaw)
-	local origin = ride.root.Position + Vector3.new(0, CONFIG.ScanLift, 0)
-	local bestYaw = wrapAngle(baseYaw + math.pi)
+local function corridorClear(origin, yaw, range)
+	local rangeHere = range or CONFIG.ScanRange
+	local lowOrigin = origin + Vector3.new(0, SCAN_LOW_LIFT, 0)
+	local highOrigin = origin + Vector3.new(0, SCAN_HIGH_LIFT, 0)
+	local clear = math.min(rayDistance(lowOrigin, yaw, rangeHere), rayDistance(highOrigin, yaw, rangeHere))
+	if clear <= 10 then
+		return clear
+	end
+	local direction = dirFromYaw(yaw)
+	for _, dist in ipairs(GROUND_PROBES) do
+		if dist < clear then
+			local probePos = origin + direction * dist + Vector3.new(0, GROUND_PROBE_LIFT, 0)
+			local hit = workspace:Raycast(probePos, Vector3.new(0, -GROUND_PROBE_DOWN, 0), scanParams)
+			if not hit or hit.Material == Enum.Material.Water then
+				return dist - 2
+			end
+		end
+	end
+	return clear
+end
+
+-- Scores every candidate direction around seekYaw: far free road is good, big
+-- turns cost points, and keeping the last side keeps the scooter from flipping
+-- left/right in front of one obstacle.
+local function scanCorridors(origin, seekYaw, stopped)
+	local penalty = CONFIG.AnglePenalty
+	if stopped then
+		penalty *= 0.45 -- allow a U-turn when standing in front of a wall
+	end
+	local bestYaw = seekYaw
+	local bestClear = -1
+	local bestOffset = 0
 	local bestScore = -math.huge
-	for _, offset in ipairs(ESCAPE_OFFSETS) do
-		local candidateYaw = wrapAngle(baseYaw + math.rad(offset))
-		local clear = clearance(origin, candidateYaw)
-		local score = clear - math.abs(offset) * CONFIG.AnglePenalty
-		if lastTurnSign ~= 0 and offset * lastTurnSign < 0 then
-			score += 1.5 -- after backing up, try the other side first
+	for _, offset in ipairs(SCAN_OFFSETS) do
+		local yaw = wrapAngle(seekYaw + math.rad(offset))
+		local clear = corridorClear(origin, yaw, CONFIG.ScanRange)
+		local score = clear - math.abs(offset) * penalty
+		if offset == lastChosenOffset then
+			score += CONFIG.Stickiness
+		end
+		if lastTurnSign ~= 0 and offset ~= 0 and offset * lastTurnSign > 0 then
+			score += 1.5
 		end
 		if score > bestScore then
 			bestScore = score
-			bestYaw = candidateYaw
+			bestOffset = offset
+			bestYaw = yaw
+			bestClear = clear
 		end
 	end
-	return bestYaw
+	return bestYaw, bestClear, bestOffset
 end
 
 -- Auto mount: seats, prompts, phone UI ----------------------------------------
@@ -423,180 +568,3 @@ local function clickButton(button)
 	end
 end
 
-local function tryUiFlow(now)
-	if not CONFIG.AutoUiClick then
-		return
-	end
-	if now - lastUiActionAt < 1.0 then
-		return
-	end
-
-	local spawnButton = findButton({ "spawn", "ausfahren", "losfahren", "scooter rufen", "roller rufen", "call scooter", "call vehicle" })
-	if spawnButton then
-		lastUiActionAt = now
-		clickButton(spawnButton)
-		return
-	end
-
-	local garageButton = findButton({ "garage" })
-	if garageButton then
-		lastUiActionAt = now
-		clickButton(garageButton)
-		return
-	end
-
-	local phoneButton = findButton({ "phone", "handy", "telefon", "smartphone", "mobile", "cellphone" })
-	if phoneButton then
-		lastUiActionAt = now
-		clickButton(phoneButton)
-	end
-end
-
-local function promptText(prompt)
-	local pieces = {
-		tostring(prompt.ActionText or ""),
-		tostring(prompt.ObjectText or ""),
-		tostring(prompt.Parent and prompt.Parent.Name or ""),
-	}
-	local model = prompt:FindFirstAncestorOfClass("Model")
-	if model then
-		table.insert(pieces, model.Name)
-	end
-	return string.lower(table.concat(pieces, " "))
-end
-
-local function modelMatches(a, b)
-	if not a or not b then
-		return false
-	end
-	if a == b then
-		return true
-	end
-	local ok, related = pcall(function()
-		return a:IsAncestorOf(b) or b:IsAncestorOf(a)
-	end)
-	return ok and related
-end
-
-local function refreshMountCache(now)
-	if now - mountCacheAt < CONFIG.MountCacheSeconds then
-		return
-	end
-	mountCacheAt = now
-	table.clear(cachedSeats)
-	table.clear(cachedPrompts)
-	table.clear(cachedScooters)
-
-	local character = localPlayer.Character
-	local root = character and character:FindFirstChild("HumanoidRootPart")
-	if not root or not root:IsA("BasePart") then
-		return
-	end
-	local origin = root.Position
-	local range = CONFIG.MountSearchRange
-
-	local ok, descendants = pcall(function()
-		return workspace:GetDescendants()
-	end)
-	if not ok then
-		return
-	end
-
-	for _, instance in ipairs(descendants) do
-		local class = instance.ClassName
-		if class == "VehicleSeat" or class == "Seat" then
-			local dist = (instance.Position - origin).Magnitude
-			if dist <= range then
-				table.insert(cachedSeats, {
-					instance = instance,
-					pos = instance.Position,
-					dist = dist,
-					model = instance:FindFirstAncestorOfClass("Model"),
-				})
-			end
-		elseif class == "ProximityPrompt" then
-			local pos = promptPosition(instance)
-			if pos then
-				local dist = (pos - origin).Magnitude
-				if dist <= range then
-					table.insert(cachedPrompts, {
-						prompt = instance,
-						pos = pos,
-						dist = dist,
-						text = promptText(instance),
-						model = instance:FindFirstAncestorOfClass("Model"),
-					})
-				end
-			end
-		elseif class == "Model" then
-			if matchesAny(string.lower(instance.Name), SCOOTER_WORDS) then
-				local part = instance.PrimaryPart
-				if not part then
-					for _, child in ipairs(instance:GetChildren()) do
-						if child:IsA("BasePart") then
-							part = child
-							break
-						end
-					end
-				end
-				if not part then
-					part = instance:FindFirstChildWhichIsA("BasePart", true)
-				end
-				if part then
-					local dist = (part.Position - origin).Magnitude
-					if dist <= range then
-						table.insert(cachedScooters, {
-							model = instance,
-							part = part,
-							pos = part.Position,
-							dist = dist,
-						})
-					end
-				end
-			end
-		end
-	end
-end
-
-local function pickMountTarget(origin)
-	local targets = {}
-
-	local function findByKey(key)
-		for _, target in ipairs(targets) do
-			if target.key == key then
-				return target
-			end
-		end
-		return nil
-	end
-
-	-- 1) Seats are the most reliable way to mount.
-	for _, entry in ipairs(cachedSeats) do
-		local key = entry.model or entry.instance
-		local target = findByKey(key)
-		if not target then
-			target = { key = key, model = entry.model, pos = entry.pos, dist = entry.dist }
-			table.insert(targets, target)
-		end
-		if target.seat == nil or entry.dist < target.dist then
-			target.seat = entry.instance
-			target.pos = entry.pos
-			target.dist = entry.dist
-		end
-	end
-
-	-- 2) Scooter models: walk to them, click them and press E even without a seat class.
-	for _, entry in ipairs(cachedScooters) do
-		local target = findByKey(entry.model)
-		if not target then
-			target = { key = entry.model, model = entry.model, pos = entry.pos, dist = entry.dist, part = entry.part }
-			table.insert(targets, target)
-		end
-		if not target.part then
-			target.part = entry.part
-		end
-		if not target.seat and not target.prompt and entry.dist < target.dist then
-			target.pos = entry.pos
-			target.dist = entry.dist
-		end
-	end
