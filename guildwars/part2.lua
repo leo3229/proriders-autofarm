@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · Teil 2/3 · WindUI-Fenster & Tabs (Main, Aimbot, ESP, Optionen)
+--  ASTRO HUB · v3.2 · Teil 2/3 · WindUI-Fenster & Tabs (Main, Aimbot, ESP, Optionen)
 -- ============================================================================
 
 local Players = game:GetService("Players")
@@ -82,23 +82,35 @@ end
 
 -- Tab: Main ------------------------------------------------------------------------
 
-local function buildMain(tab)
+local function buildMain(tab, ctx)
 	local displayName = lp.DisplayName
 	if type(displayName) ~= "string" or displayName == "" then
 		displayName = lp.Name
 	end
 	local planText = "Free"
-	if lp.MembershipType == Enum.MembershipType.Premium then
+	local isPremium = lp.MembershipType == Enum.MembershipType.Premium
+	if isPremium then
 		planText = "Premium"
 	end
 
 	local profile = tab:Section({
 		Title = "Profil",
-		Desc = displayName .. "  ·  @" .. lp.Name,
+		Desc = "Dein Spieler auf einen Blick",
 		Icon = "user",
 		Box = true,
 		BoxBorder = true,
 		Opened = true,
+	})
+	local userId = tostring(lp.UserId)
+	local titleName = displayName
+	if lp.Name ~= displayName then
+		titleName = displayName .. "  (@" .. lp.Name .. ")"
+	end
+	profile:Paragraph({
+		Title = titleName,
+		Desc = "User-ID: " .. userId .. "  ·  Plan: " .. planText,
+		Image = "rbxthumb://type=AvatarHeadShot&id=" .. userId .. "&w=150&h=150",
+		ImageSize = 40,
 	})
 	profile:Paragraph({
 		Title = "Plan / Mitgliedschaft",
@@ -106,7 +118,7 @@ local function buildMain(tab)
 	})
 	profile:Paragraph({
 		Title = "User-ID",
-		Desc = tostring(lp.UserId),
+		Desc = userId,
 	})
 	profile:Paragraph({
 		Title = "Account-Alter",
@@ -121,6 +133,45 @@ local function buildMain(tab)
 		Desc = (game.Name ~= "" and game.Name) or "Roblox",
 	})
 
+	local live = tab:Section({
+		Title = "Live-Status",
+		Desc = "Aktualisiert sich automatisch",
+		Icon = "activity",
+		Box = true,
+		BoxBorder = true,
+		Opened = true,
+	})
+	local liveServer = live:Paragraph({
+		Title = "Server & Ziele",
+		Desc = "Spieler: –  ·  Bots: –  ·  ESP-Ziele: –",
+	})
+	local liveAim = live:Paragraph({
+		Title = "Aktives Ziel",
+		Desc = "Kein Ziel im Sichtfeld",
+	})
+	local livePerf = live:Paragraph({
+		Title = "Leistung",
+		Desc = "FPS: –",
+	})
+	Astro.onStats(function(stats)
+		if liveServer.SetDesc then
+			liveServer:SetDesc("Spieler: " .. tostring(stats.players) .. "  ·  Bots: " .. tostring(stats.bots) .. "  ·  ESP-Ziele: " .. tostring(stats.targets))
+		end
+		if liveAim.SetDesc then
+			local aimText = "Kein Ziel im Sichtfeld"
+			if stats.aimTarget and stats.aimTarget ~= "" then
+				aimText = stats.aimTarget
+				if stats.aimPx then
+					aimText = aimText .. string.format("  ·  %.0f px vom Fadenkreuz", stats.aimPx)
+				end
+			end
+			liveAim:SetDesc(aimText)
+		end
+		if livePerf.SetDesc then
+			livePerf:SetDesc("FPS: " .. tostring(stats.fps) .. "  ·  Aimbot: " .. (stats.aimOn and "AN" or "AUS") .. "  ·  ESP: " .. (stats.espOn and "AN" or "AUS"))
+		end
+	end)
+
 	local quick = tab:Section({
 		Title = "Schnellzugriff",
 		Desc = "Steuerung direkt vom Dashboard",
@@ -129,8 +180,9 @@ local function buildMain(tab)
 		BoxBorder = true,
 		Opened = true,
 	})
-	addToggle(quick, "Aimbot an/aus", nil, "aimOn")
-	addToggle(quick, "ESP an/aus", nil, "espOn")
+	addToggle(quick, "Aimbot an/aus", "Kamera zieht zum nächsten Ziel", "aimOn")
+	addToggle(quick, "ESP an/aus", "Kisten, Namen, Linien & Leuchten", "espOn")
+	addToggle(quick, "Bots/NPCs einbeziehen", "Zombies und Trainings-Bots", "aimNpc")
 
 	tab:Section({
 		Title = "Über Astro Hub",
@@ -147,14 +199,14 @@ end
 local function buildAimbot(tab)
 	local s1 = tab:Section({
 		Title = "Zielhilfe",
-		Desc = "Die Kamera zieht zum nächsten Gegner im Kreis.",
+		Desc = "Die Kamera zieht zum Ziel im Kreis, bleibt am Ziel (Hysterese) und rastet nahe der Mitte ein.",
 		Icon = "crosshair",
 		Box = true,
 		BoxBorder = true,
 		Opened = true,
 	})
 	addToggle(s1, "Aimbot an", nil, "aimOn")
-	addToggle(s1, "Nur bei Rechtsklick halten (PC)", nil, "aimHold")
+	addToggle(s1, "Nur bei Rechtsklick halten (PC)", "Mobil: aus lassen", "aimHold")
 	addToggle(s1, "Fadenkreuz-Kreis zeigen", nil, "aimCircle")
 
 	local s2 = tab:Section({
@@ -186,7 +238,7 @@ end
 local function buildEsp(tab)
 	local s1 = tab:Section({
 		Title = "Spieler-Ansicht",
-		Desc = "Gegner rot, eigenes Team blau.",
+		Desc = "Gegner rot, eigenes Team blau, Bots orange.",
 		Icon = "eye",
 		Box = true,
 		BoxBorder = true,
@@ -326,14 +378,14 @@ function Astro.mount()
 		Icon = "sparkles",
 		Theme = themeName,
 		Folder = "AstroHub",
-		Size = UDim2.fromOffset(640, 440),
-		MinSize = Vector2.new(300, 260),
-		MaxSize = Vector2.new(860, 560),
+		Size = UDim2.fromOffset(700, 470),
+		MinSize = Vector2.new(320, 280),
+		MaxSize = Vector2.new(920, 620),
 		Resizable = true,
 		AutoScale = true,
 		NewElements = true,
 		HideSearchBar = true,
-		SideBarWidth = 176,
+		SideBarWidth = 180,
 		Topbar = { Height = 48, ButtonsType = "Mac" },
 		ToggleKey = Enum.KeyCode.RightShift,
 		OpenButton = { Enabled = false },
