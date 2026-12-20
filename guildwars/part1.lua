@@ -1,6 +1,6 @@
 -- ============================================================================
---  ASTRO HUB · v4.1 · GUILD WARS
---  Teil 1/5 · Kern, Konfiguration, Bild-Helfer, Overlay (FPS + Toggle)
+--  ASTRO HUB · v5.0 · GUILD WARS
+--  Teil 1/6 · Kern, Konfiguration, Bild-Helfer, Overlay (FPS + Toggle)
 -- ============================================================================
 
 if type(getgenv) == "function" then
@@ -23,7 +23,7 @@ local CONFIG = {
 	LogoImage = "",
 	ToggleImage = "",
 	ToggleSize = 58,
-	Version = "4.1",
+	Version = "5.0",
 }
 
 local DEFAULTS = {
@@ -37,6 +37,13 @@ local DEFAULTS = {
 	aimPart = "Kopf",
 	aimTeam = false,
 	aimWall = false,
+	aimPredict = 0.05,
+	silentOn = true,
+	silentFov = 220,
+	silentRange = 700,
+	silentPart = "Kopf",
+	silentWall = false,
+	silentTeam = false,
 	espOn = true,
 	espTeam = false,
 	espBox = true,
