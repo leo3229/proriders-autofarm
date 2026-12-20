@@ -1,5 +1,5 @@
 --[[
-	ProRiders Auto Farm v5 — Auto Ride mit 3 Routen, Routen-Linie und WindUI
+	ProRiders Auto Farm v6 — Auto Ride mit 3 Routen, Pathfinding, Bremsen, Routen-Linie und WindUI
 
 	Benutzung:
 	  1. ProRiders in Roblox beitreten und warten, bis du in der Stadt bist.
@@ -13,9 +13,15 @@
 	     und kannst mit „Aufzeichnung starten“ eine eigene Route fahren.
 
 	Was es macht:
-	  - fährt eine gewählte Route (Kleine Runde, Große Runde, Slalom) Wegpunkt für Wegpunkt ab
+	  - kennt die Map: PathfindingService berechnet zwischen den Wegpunkten den Weg
+	    um Gebäude, Wände und Wasser (Agent-Radius 3, kein Springen)
 	  - zeichnet die Route als leuchtende Linie und markiert den nächsten Wegpunkt
-	  - hält W (Gas) und lenkt per Raycasts um Wände, Autos und Wasser
+	  - scannt die Fahrbahn in 12 Richtungen (zwei Höhen + Bodenprobe auf Wasser/Löcher)
+	    und wählt die Richtung mit dem meisten freien Weg in Zielrichtung
+	  - bremst rechtzeitig: Gas weg, dann S; bei Hindernis direkt voraus stoppt der Roller
+	    und setzt zurück statt weiterzufahren
+	  - lernt die Map: eine Vorgabe-Route, die fehlerfrei durchgefahren wird, speichert
+	    das Skript als gelernte Strecke und nutzt sie danach als Route
 	  - testet, ob der Roller der Kamera folgt; sonst lenkt es mit A/D
 	  - setzt kurz zurück, wenn es feststeckt, überspringt blockierte Wegpunkte und sucht einen freien Weg
 	  - zeigt Status, Lenkmodus, Tempo und einen Kontostand, falls das Spiel einen Wert anzeigt
@@ -27,6 +33,7 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local HttpService = game:GetService("HttpService")
+local PathfindingService = game:GetService("PathfindingService")
 
 local localPlayer = Players.LocalPlayer
 
@@ -39,8 +46,6 @@ local CONFIG = {
 	RightKey = Enum.KeyCode.D,
 
 	-- steering
-	WanderDirection = 1, -- 1 = drifting left, -1 = drifting right
-	WanderDrift = 10, -- degrees of planned heading per second (only without a route)
 	TurnSpeed = 100, -- degrees per second the steering heading changes
 	CameraTurnSpeed = 140, -- degrees per second the camera follows
 	KeySteerDeadzone = 8, -- degrees of heading error before A/D is pressed
@@ -48,13 +53,16 @@ local CONFIG = {
 	ProbeCamTurn = 10, -- camera degrees needed in a window to judge steering
 	ProbeQuietLimit = 2, -- quiet windows before switching to A/D steering
 
-	-- obstacle scan
-	ScanInterval = 0.1, -- seconds between scans
-	ScanRange = 34, -- studs
-	ScanLift = 1.6, -- studs above HumanoidRootPart
-	ObstacleDistance = 16, -- starts turning when the road ahead is blocked closer than this
+	-- corridor scan and braking
+	ScanInterval = 0.15, -- seconds between scans
+	ScanRange = 42, -- studs
 	BoxedInDistance = 5, -- reverses when no direction is clear for at least this distance
 	AnglePenalty = 0.12, -- score cost per degree of turn
+	Stickiness = 3, -- score bonus for keeping the last chosen direction
+	BrakeDistance = 8, -- studs in front of an obstacle where braking starts
+	BrakeSpeedFactor = 0.5, -- extra braking distance per stud per second of speed
+	SlowExtra = 12, -- studs added to the braking distance where the throttle is released
+	SlowSpeed = 14, -- above this speed (stud/s) the scooter coasts in the slow zone
 
 	-- stuck recovery
 	StuckSpeed = 3, -- studs per second
@@ -66,6 +74,14 @@ local CONFIG = {
 	WaypointRadius = 14, -- studs; a waypoint counts as reached inside this distance
 	WaypointTimeout = 12, -- seconds without getting closer before skipping a waypoint
 	RecordSpacing = 12, -- studs between two recorded route points
+
+	-- map / pathfinding
+	UsePathfinding = true, -- compute paths around buildings with PathfindingService
+	PathWaypointRadius = 6, -- studs; a path point counts as reached inside this distance
+	PathWaypointTimeout = 3.5, -- seconds without reaching a path point before skipping it
+	PathSpacing = 6, -- studs between path points
+	PathAgentRadius = 3, -- studs; room the pathfinder leaves to walls
+	PathAgentHeight = 5, -- studs
 
 	-- camera
 	CameraDistance = 13, -- studs behind the rider
@@ -130,7 +146,6 @@ local rideSession = false
 local pausedStuck = false
 local steerMode = "unknown" -- "unknown" | "camera" | "keys"
 local steerOverride = "auto" -- "auto" | "camera" | "keys"
-local goalYaw = 0
 local desiredYaw = 0
 local camYaw = 0
 local lastTurnSign = 0
@@ -141,6 +156,8 @@ local skipStreak = 0
 local boxedStreak = 0
 local goodMovingTime = 0
 local lastScanAt = 0
+local lastChosenYaw = 0
+local lastChosenOffset = 0
 
 local probe = {
 	active = false,
@@ -157,37 +174,43 @@ local PRESET_ROUTES = {
 	{
 		name = "Route 1 · Kleine Runde",
 		offsets = {
-			{ 45, -20 },
-			{ 45, 25 },
-			{ -10, 25 },
-			{ -10, -20 },
+			{ 40, 0 },
+			{ 40, 32 },
+			{ 8, 36 },
+			{ -28, 36 },
+			{ -34, 8 },
+			{ -8, -18 },
 		},
 	},
 	{
 		name = "Route 2 · Große Runde",
 		offsets = {
-			{ 90, 0 },
-			{ 64, 64 },
-			{ 0, 90 },
-			{ -64, 64 },
-			{ -90, 0 },
-			{ -64, -64 },
-			{ 0, -90 },
-			{ 64, -64 },
+			{ 100, 0 },
+			{ 81, 59 },
+			{ 31, 95 },
+			{ -31, 95 },
+			{ -81, 59 },
+			{ -100, 0 },
+			{ -81, -59 },
+			{ -31, -95 },
+			{ 31, -95 },
+			{ 81, -59 },
 		},
 	},
 	{
 		name = "Route 3 · Slalom",
 		offsets = {
-			{ 30, -16 },
-			{ 55, 16 },
-			{ 80, -16 },
-			{ 105, 16 },
-			{ 135, 0 },
-			{ 135, 45 },
-			{ 80, 55 },
-			{ 25, 55 },
-			{ 0, 28 },
+			{ 30, -18 },
+			{ 55, 18 },
+			{ 80, -18 },
+			{ 105, 18 },
+			{ 132, 0 },
+			{ 150, 34 },
+			{ 140, 64 },
+			{ 100, 78 },
+			{ 55, 80 },
+			{ 15, 62 },
+			{ -14, 30 },
 		},
 	},
 }
@@ -225,6 +248,7 @@ local notify
 local selectRoute
 local toggleRecording
 local clearActiveRoute
+local invalidateNavigation
 local rebuildRouteLine
 
 local function setStatus(text, kind)
@@ -455,15 +479,6 @@ DriveTab:Dropdown({
 	end,
 })
 DriveTab:Slider({
-	Title = "Wander-Drift",
-	Desc = "Grad pro Sekunde (nur ohne Route)",
-	Step = 1,
-	Value = { Min = 0, Max = 30, Default = CONFIG.WanderDrift },
-	Callback = function(value)
-		CONFIG.WanderDrift = tonumber(value) or CONFIG.WanderDrift
-	end,
-})
-DriveTab:Slider({
 	Title = "Lenkgeschwindigkeit",
 	Desc = "Grad pro Sekunde",
 	Step = 5,
@@ -519,94 +534,3 @@ DriveTab:Slider({
 	end,
 })
 
--- Tab "Scan"
-local ScanTab = Window:Tab({ Title = "Scan", Icon = "scan" })
-ScanTab:Section({ Title = "Raycast-Scan" })
-ScanTab:Slider({
-	Title = "Scan-Reichweite",
-	Desc = "Studs",
-	Step = 1,
-	Value = { Min = 15, Max = 60, Default = CONFIG.ScanRange },
-	Callback = function(value)
-		CONFIG.ScanRange = tonumber(value) or CONFIG.ScanRange
-	end,
-})
-ScanTab:Slider({
-	Title = "Lenkabstand vor Hindernis",
-	Desc = "Studs – ab hier wird ausgewichen",
-	Step = 1,
-	Value = { Min = 6, Max = 30, Default = CONFIG.ObstacleDistance },
-	Callback = function(value)
-		CONFIG.ObstacleDistance = tonumber(value) or CONFIG.ObstacleDistance
-	end,
-})
-ScanTab:Slider({
-	Title = "Eingeklemmt ab",
-	Desc = "Studs – weniger freier Weg überall = zurücksetzen",
-	Step = 1,
-	Value = { Min = 2, Max = 12, Default = CONFIG.BoxedInDistance },
-	Callback = function(value)
-		CONFIG.BoxedInDistance = tonumber(value) or CONFIG.BoxedInDistance
-	end,
-})
-ScanTab:Section({ Title = "Rettung" })
-ScanTab:Slider({
-	Title = "Stuck-Tempo",
-	Desc = "Studs pro Sekunde – darunter gilt es als festgefahren",
-	Step = 0.5,
-	Value = { Min = 1, Max = 8, Default = CONFIG.StuckSpeed },
-	Callback = function(value)
-		CONFIG.StuckSpeed = tonumber(value) or CONFIG.StuckSpeed
-	end,
-})
-ScanTab:Slider({
-	Title = "Stuck-Zeit",
-	Desc = "Sekunden ohne Bewegung, bevor zurückgesetzt wird",
-	Step = 0.1,
-	Value = { Min = 1, Max = 6, Default = CONFIG.StuckTime },
-	Callback = function(value)
-		CONFIG.StuckTime = tonumber(value) or CONFIG.StuckTime
-	end,
-})
-ScanTab:Slider({
-	Title = "Rückwärts-Zeit",
-	Desc = "Sekunden",
-	Step = 0.1,
-	Value = { Min = 0.5, Max = 3, Default = CONFIG.ReverseTime },
-	Callback = function(value)
-		CONFIG.ReverseTime = tonumber(value) or CONFIG.ReverseTime
-	end,
-})
-ScanTab:Slider({
-	Title = "Max. Fehlversuche",
-	Desc = "Danach pausiert die Farm",
-	Step = 1,
-	Value = { Min = 1, Max = 10, Default = CONFIG.MaxUnstickFails },
-	Callback = function(value)
-		CONFIG.MaxUnstickFails = math.floor((tonumber(value) or CONFIG.MaxUnstickFails) + 0.5)
-	end,
-})
-ScanTab:Section({ Title = "Auto-Mount" })
-ScanTab:Toggle({
-	Title = "Automatisch aufsteigen",
-	Value = true,
-	Callback = function(on)
-		CONFIG.AutoMount = on
-	end,
-})
-ScanTab:Toggle({
-	Title = "Handy → Garage → Spawn klicken",
-	Value = true,
-	Callback = function(on)
-		CONFIG.AutoUiClick = on
-	end,
-})
-ScanTab:Slider({
-	Title = "Suchradius Roller",
-	Desc = "Studs",
-	Step = 5,
-	Value = { Min = 30, Max = 400, Default = CONFIG.MountSearchRange },
-	Callback = function(value)
-		CONFIG.MountSearchRange = tonumber(value) or CONFIG.MountSearchRange
-	end,
-})
