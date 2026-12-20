@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v4.0 · Teil 5/5 · Logik: Ziele, Aimbot, ESP, Status, Beenden
+--  ASTRO HUB · v4.1 · Teil 5/5 · Logik: Ziele, Aimbot, ESP, Status, Beenden
 -- ============================================================================
 
 local Players = game:GetService("Players")
@@ -20,7 +20,6 @@ local GOOD = P.green
 local BAD = P.red
 local ENEMY = Color3.fromRGB(255, 92, 116)
 local ALLY = P.cyan
-local NPC_COLOR = Color3.fromRGB(255, 172, 80)
 local LINE = Color3.fromRGB(46, 54, 82)
 
 local function stroke(parent, color, thickness, transparency)
@@ -136,71 +135,15 @@ local function characterInfo(holder)
 	return char, hum, root, head
 end
 
--- Bots / NPCs: begrenzter Breitensuche-Scan (schonend fuer Handys) ---------------
-
-local npcModels = {}
-local npcCount = 0
-local MAX_NPCS = 60
-local MAX_VISIT = 2500
-
-local function refreshNpcList()
-	local found = {}
-	local queue = {}
-	local head = 1
-	local visited = 0
-	for _, child in ipairs(Workspace:GetChildren()) do
-		queue[#queue + 1] = child
-	end
-	while head <= #queue and visited < MAX_VISIT and #found < MAX_NPCS do
-		local inst = queue[head]
-		head += 1
-		visited += 1
-		if inst ~= lp.Character then
-			local cls = inst.ClassName
-			if cls == "Model" then
-				local hum = inst:FindFirstChildOfClass("Humanoid")
-				if hum then
-					if hum.Health > 0 and Players:GetPlayerFromCharacter(inst) == nil then
-						local root = inst:FindFirstChild("HumanoidRootPart") or inst.PrimaryPart
-						if root and root:IsA("BasePart") then
-							found[#found + 1] = inst
-						end
-					end
-				else
-					for _, sub in ipairs(inst:GetChildren()) do
-						queue[#queue + 1] = sub
-					end
-				end
-			elseif cls == "Folder" or cls == "Configuration" then
-				for _, sub in ipairs(inst:GetChildren()) do
-					queue[#queue + 1] = sub
-				end
-			end
-		end
-	end
-	npcModels = found
-	npcCount = #found
-end
-
 -- Ziele: einmal pro Frame sammeln, Aimbot und ESP teilen sich die Liste --------
 
-local function collectTargets(includeNpc)
+local function collectTargets()
 	local list = {}
 	for _, player in ipairs(Players:GetPlayers()) do
 		if player ~= lp then
 			local char, hum, root, head = characterInfo(player)
 			if char and not char:FindFirstChildOfClass("ForceField") then
-				list[#list + 1] = { model = char, player = player, isNpc = false, hum = hum, root = root, head = head }
-			end
-		end
-	end
-	if includeNpc then
-		for _, model in ipairs(npcModels) do
-			if model.Parent then
-				local char, hum, root, head = characterInfo(model)
-				if char and not char:FindFirstChildOfClass("ForceField") then
-					list[#list + 1] = { model = char, player = nil, isNpc = true, hum = hum, root = root, head = head }
-				end
+				list[#list + 1] = { model = char, player = player, hum = hum, root = root, head = head }
 			end
 		end
 	end
@@ -218,19 +161,18 @@ local function countPlayerTargets()
 end
 
 local frameTick = 0
-local targetCache = { tick = -1, flag = nil, list = {} }
+local targetCache = { tick = -1, list = {} }
 
-local function getTargets(includeNpc)
-	includeNpc = includeNpc and true or false
-	if targetCache.tick == frameTick and targetCache.flag == includeNpc then
+local function getTargets()
+	if targetCache.tick == frameTick then
 		return targetCache.list
 	end
-	local ok, list = pcall(collectTargets, includeNpc)
+	local ok, list = pcall(collectTargets)
 	if not ok then
 		noteError("Ziele", list)
 		list = {}
 	end
-	targetCache.tick, targetCache.flag, targetCache.list = frameTick, includeNpc, list
+	targetCache.tick, targetCache.list = frameTick, list
 	return list
 end
 
@@ -325,8 +267,8 @@ local function findAimTarget(cam, viewport)
 	local fovPx = State.aimFov * (viewport.Y / 720)
 	local camPos = cam.CFrame.Position
 	local bestTarget, bestPoint, bestPx, bestScore = nil, nil, nil, math.huge
-	for _, target in ipairs(getTargets(State.aimNpc)) do
-		if not (State.aimTeam and target.player and isTeammate(target.player)) then
+	for _, target in ipairs(getTargets()) do
+		if not (State.aimTeam and isTeammate(target.player)) then
 			local char, root, head = target.model, target.root, target.head
 			local dist = (root.Position - camPos).Magnitude
 			if dist <= State.aimRange then
@@ -557,18 +499,9 @@ local function updateTargetEsp(target, cam, viewport, seen)
 	local model = target.model
 	seen[model] = true
 
-	local teammate = false
-	if target.player then
-		teammate = isTeammate(target.player)
-	end
-	local isEnemy = true
-	local color = ENEMY
-	if target.player and teammate then
-		isEnemy = false
-		color = ALLY
-	elseif target.isNpc then
-		color = NPC_COLOR
-	end
+	local teammate = isTeammate(target.player)
+	local isEnemy = not teammate
+	local color = teammate and ALLY or ENEMY
 
 	local objects = espCache[model]
 	local box = nil
@@ -651,10 +584,7 @@ local function updateTargetEsp(target, cam, viewport, seen)
 	end
 
 	-- Name + Distanz (Text nur bei Aenderung schreiben)
-	local displayName = model.Name
-	if target.player then
-		displayName = target.player.Name
-	end
+	local displayName = target.player.Name
 	local text = string.format("%s  ·  %dm", displayName, math.floor(box.dist * 0.28 + 0.5))
 	if text ~= objects.lastText then
 		objects.lastText = text
@@ -731,7 +661,7 @@ local function stepEsp(dt)
 	local enemies = 0
 	seenModels = {}
 	if State.espOn then
-		for _, target in ipairs(getTargets(State.espNpc)) do
+		for _, target in ipairs(getTargets()) do
 			local ok, shown, isEnemy = pcall(updateTargetEsp, target, cam, viewport, seenModels)
 			if ok then
 				if shown and isEnemy then
@@ -778,21 +708,8 @@ local playerRemovingConn = Players.PlayerRemoving:Connect(function(player)
 	end
 end)
 
-if State.aimNpc or State.espNpc then
-	pcall(refreshNpcList)
-end
-
 RunService:BindToRenderStep(AIM_STEP, Enum.RenderPriority.Last.Value, onAimStep)
 RunService:BindToRenderStep(ESP_STEP, Enum.RenderPriority.Last.Value - 1, onEspStep)
-
-task.spawn(function()
-	while alive do
-		if State.aimNpc or State.espNpc then
-			pcall(refreshNpcList)
-		end
-		task.wait(2)
-	end
-end)
 
 task.spawn(function()
 	local lastAt = os.clock()
@@ -811,7 +728,6 @@ task.spawn(function()
 		local parts = {
 			"v" .. Astro.CONFIG.Version,
 			"Spieler: " .. tostring(playerTargets),
-			"Bots: " .. tostring(npcCount),
 			"ESP-Ziele: " .. tostring(visibleEnemies),
 			"Aimbot: " .. (if State.aimOn then "AN" else "AUS"),
 			"ESP: " .. (if State.espOn then "AN" else "AUS"),
@@ -824,7 +740,6 @@ task.spawn(function()
 		Astro.setDiag(table.concat(parts, "  ·  "))
 		Astro.pushStats({
 			players = playerTargets,
-			bots = npcCount,
 			targets = visibleEnemies,
 			aimTarget = if hasAim then aimState.name else nil,
 			aimPx = if hasAim then aimState.px else nil,
