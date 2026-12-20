@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · Teil 3/3 · Logik: Ziele (Spieler + Bots), ESP, Aimbot, Status
+--  ASTRO HUB · v3.2 · Teil 3/3 · Logik: Ziele (Spieler + Bots), ESP, Aimbot, Status
 -- ============================================================================
 
 local Players = game:GetService("Players")
@@ -33,7 +33,10 @@ end
 local lastError = nil
 
 local function noteError(where, err)
-	local text = tostring(err)
+	local ok, text = pcall(tostring, err)
+	if not ok then
+		text = "?"
+	end
 	local newline = string.find(text, "\n", 1, true)
 	if newline then
 		text = string.sub(text, 1, newline - 1)
@@ -61,8 +64,10 @@ local function readTeamValue(player)
 	if ok and value ~= nil then
 		return tostring(value)
 	end
-	local stats = player:FindFirstChild("leaderstats")
-	if stats then
+	local okStats, stats = pcall(function()
+		return player:FindFirstChild("leaderstats")
+	end)
+	if okStats and stats then
 		for _, name in ipairs({ "Team", "Clan", "Guild" }) do
 			local item = stats:FindFirstChild(name)
 			if item and item:IsA("ValueBase") then
@@ -76,22 +81,33 @@ local function readTeamValue(player)
 	return nil
 end
 
-local function isTeammate(player)
-	if player == lp then
+local function isTeammateRaw(player)
+	if player == nil or player == lp then
 		return false
 	end
-	if lp.Team and player.Team and lp.Team == player.Team then
-		return true
-	end
-	if lp.TeamColor and player.TeamColor and lp.TeamColor ~= Enum.TeamColor.White and lp.TeamColor == player.TeamColor then
-		return true
+	local ok, result = pcall(function()
+		if lp.Team ~= nil and player.Team ~= nil and lp.Team == player.Team then
+			return true
+		end
+		if lp.TeamColor ~= nil and player.TeamColor ~= nil and lp.TeamColor ~= Enum.TeamColor.White and lp.TeamColor == player.TeamColor then
+			return true
+		end
+		return nil
+	end)
+	if ok and result ~= nil then
+		return result
 	end
 	local mine = readTeamValue(lp)
-	if mine then
+	if mine ~= nil then
 		local theirs = readTeamValue(player)
 		return theirs ~= nil and theirs == mine
 	end
 	return false
+end
+
+local function isTeammate(player)
+	local ok, result = pcall(isTeammateRaw, player)
+	return ok and result == true
 end
 
 -- Liefert Modell, Humanoid (optional), Wurzelteil und Kopf (optional).
@@ -100,32 +116,38 @@ local function characterInfo(holder)
 	if not holder then
 		return nil
 	end
-	local char = holder.Character
-	if char == nil and holder:IsA("Model") then
-		char = holder
-	end
-	if not char or not char:IsA("Model") or not char.Parent then
+	local ok, result = pcall(function()
+		local char = holder.Character
+		if char == nil and holder:IsA("Model") then
+			char = holder
+		end
+		if not char or not char:IsA("Model") or not char.Parent then
+			return nil
+		end
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if hum and hum.Health <= 0 then
+			return nil
+		end
+		local root = char:FindFirstChild("HumanoidRootPart")
+		if not (root and root:IsA("BasePart")) then
+			root = char.PrimaryPart
+		end
+		if not (root and root:IsA("BasePart")) then
+			root = char:FindFirstChildWhichIsA("BasePart")
+		end
+		if not root then
+			return nil
+		end
+		local head = char:FindFirstChild("Head")
+		if not (head and head:IsA("BasePart")) then
+			head = nil
+		end
+		return { char, hum, root, head }
+	end)
+	if not ok or not result then
 		return nil
 	end
-	local hum = char:FindFirstChildOfClass("Humanoid")
-	if hum and hum.Health <= 0 then
-		return nil
-	end
-	local root = char:FindFirstChild("HumanoidRootPart")
-	if not (root and root:IsA("BasePart")) then
-		root = char.PrimaryPart
-	end
-	if not (root and root:IsA("BasePart")) then
-		root = char:FindFirstChildWhichIsA("BasePart")
-	end
-	if not root then
-		return nil
-	end
-	local head = char:FindFirstChild("Head")
-	if not (head and head:IsA("BasePart")) then
-		head = nil
-	end
-	return char, hum, root, head
+	return result[1], result[2], result[3], result[4]
 end
 
 -- Bots / NPCs (Zombies, Trainings-Bots) ------------------------------------------
@@ -220,14 +242,15 @@ local fovFrame = create("Frame", {
 	Size = UDim2.fromOffset(0, 0),
 	BackgroundTransparency = 1,
 	Visible = false,
+	ZIndex = 7,
 }, espGui)
 local fovDots = {}
-for index = 1, 36 do
+for index = 1, 40 do
 	local dot = create("Frame", {
 		Size = UDim2.fromOffset(4, 4),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		BackgroundColor3 = ACCENT,
-		BackgroundTransparency = 0.25,
+		BackgroundTransparency = 0.3,
 		BorderSizePixel = 0,
 	}, fovFrame)
 	corner(dot, 999)
@@ -248,15 +271,16 @@ end
 
 local aimRayParams = RaycastParams.new()
 aimRayParams.FilterType = Enum.RaycastFilterType.Exclude
-local aimIgnore = {}
 
 local function hasLineOfSight(camPos, targetPos, targetChar)
-	table.clear(aimIgnore)
+	local ignore = {}
 	if lp.Character then
-		table.insert(aimIgnore, lp.Character)
+		table.insert(ignore, lp.Character)
 	end
-	table.insert(aimIgnore, targetChar)
-	aimRayParams.FilterDescendantsInstances = aimIgnore
+	if targetChar then
+		table.insert(ignore, targetChar)
+	end
+	aimRayParams.FilterDescendantsInstances = ignore
 	local hit = Workspace:Raycast(camPos, targetPos - camPos, aimRayParams)
 	return hit == nil
 end
@@ -277,38 +301,53 @@ local function aimPointFor(char, root, head)
 	return root.Position + Vector3.new(0, 0.4, 0)
 end
 
+-- Aktuelles Aimbot-Ziel (für Hysterese, Marker und Live-Status)
+local aimState = { model = nil, name = nil, point = nil, px = nil }
+
+local function clearAimState()
+	aimState.model, aimState.name, aimState.point, aimState.px = nil, nil, nil, nil
+end
+
 local function findAimTarget(cam, viewport)
 	local centerX, centerY = viewport.X * 0.5, viewport.Y * 0.5
 	local fovPx = State.aimFov * (viewport.Y / 720)
 	local camPos = cam.CFrame.Position
-	local bestTarget, bestPoint, bestScore = nil, nil, math.huge
+	local bestTarget, bestPoint, bestPx, bestScore = nil, nil, nil, math.huge
 	for _, target in ipairs(collectTargets(State.aimNpc)) do
 		if not (State.aimTeam and target.player and isTeammate(target.player)) then
 			local char, root, head = target.model, target.root, target.head
 			local dist = (root.Position - camPos).Magnitude
 			if dist <= State.aimRange then
 				local point = aimPointFor(char, root, head)
-				local screenPos = cam:WorldToViewportPoint(point)
-				if screenPos.Z > 0 then
-					local dx, dy = screenPos.X - centerX, screenPos.Y - centerY
-					local screenDist = math.sqrt(dx * dx + dy * dy)
-					if screenDist <= fovPx and screenDist < bestScore then
-						if not State.aimWall or hasLineOfSight(camPos, point, char) then
-							bestScore = screenDist
-							bestTarget = target
-							bestPoint = point
+				local okSp, sp = pcall(function()
+					return cam:WorldToViewportPoint(point)
+				end)
+				if okSp and sp and sp.Z and sp.Z > 0.1 then
+					local dx, dy = sp.X - centerX, sp.Y - centerY
+					local px = math.sqrt(dx * dx + dy * dy)
+					if px <= fovPx then
+						-- Nähe zum Fadenkreuz + leichter Distanz-Bonus
+						local score = px + dist * 0.02
+						if target.model == aimState.model then
+							score = score * 0.72 -- Hysterese: aktuelles Ziel halten
+						end
+						if score < bestScore then
+							if (not State.aimWall) or hasLineOfSight(camPos, point, char) then
+								bestScore = score
+								bestTarget, bestPoint, bestPx = target, point, px
+							end
 						end
 					end
 				end
 			end
 		end
 	end
-	return bestTarget, bestPoint
+	return bestTarget, bestPoint, bestPx
 end
 
-local lastTargetName = nil
 local AIM_STEP = "AstroHubAimbot"
 local ESP_STEP = "AstroHubEsp"
+local AIM_DEADZONE = 2
 
 local function stepAimbot(dt)
 	local cam = Workspace.CurrentCamera
@@ -317,9 +356,9 @@ local function stepAimbot(dt)
 	end
 	local viewport = cam.ViewportSize
 	local showCircle = State.aimOn and State.aimCircle
-	fovFrame.Visible = showCircle
+	fovFrame.Visible = showCircle and true or false
 	if showCircle then
-		fovFrame.Position = UDim2.fromOffset(viewport.X * 0.5, viewport.Y * 0.5)
+		fovFrame.Position = UDim2.fromOffset(math.floor(viewport.X * 0.5), math.floor(viewport.Y * 0.5))
 		drawFovCircle(State.aimFov * (viewport.Y / 720))
 	end
 
@@ -328,26 +367,34 @@ local function stepAimbot(dt)
 		holdOk = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
 	end
 	if not State.aimOn or not holdOk then
-		lastTargetName = nil
+		clearAimState()
 		return
 	end
 
-	local target, point = findAimTarget(cam, viewport)
-	if target then
-		lastTargetName = target.player and target.player.Name or target.model.Name
-	else
-		lastTargetName = nil
-	end
-	if not point then
+	local target, point, px = findAimTarget(cam, viewport)
+	if not target or not point then
+		clearAimState()
 		return
 	end
+	aimState.model = target.model
+	aimState.name = target.player and target.player.Name or target.model.Name
+	aimState.point = point
+	aimState.px = px
+
+	if px <= AIM_DEADZONE then
+		return -- bereits eingerastet: kein Mikro-Wackeln
+	end
+
 	local camPos = cam.CFrame.Position
 	local toPoint = point - camPos
 	if toPoint.Magnitude < 0.5 then
 		return
 	end
-	local step = 1 - (1 - State.aimSmooth) ^ (math.clamp(dt, 0.001, 0.1) * 60)
-	local newLook = cam.CFrame.LookVector:Lerp(toPoint.Unit, step)
+	local smooth = math.clamp(State.aimSmooth, 0.05, 0.98)
+	local speed = 1 - smooth
+	local frames = math.clamp(dt, 0.001, 0.1) * 60
+	local alpha = 1 - (1 - speed) ^ frames
+	local newLook = cam.CFrame.LookVector:Lerp(toPoint.Unit, alpha)
 	if newLook.Magnitude < 0.001 then
 		return
 	end
@@ -372,29 +419,44 @@ local playerTargets = 0
 
 local function newEspObjects()
 	local objects = {}
-	objects.box = create("Frame", {
-		BackgroundTransparency = 1,
+	objects.tracer = create("Frame", {
+		Name = "Tracer",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundColor3 = ENEMY,
+		BackgroundTransparency = 0.35,
 		BorderSizePixel = 0,
 		Visible = false,
+		ZIndex = 1,
 	}, espGui)
-	corner(objects.box, 2)
-	objects.boxStroke = stroke(objects.box, ENEMY, 1.5, 0.05)
 	objects.fill = create("Frame", {
-		Size = UDim2.fromScale(1, 1),
+		Name = "Fill",
 		BackgroundColor3 = ENEMY,
 		BackgroundTransparency = 0.9,
 		BorderSizePixel = 0,
 		Visible = false,
+		ZIndex = 2,
 	}, espGui)
 	corner(objects.fill, 2)
+	objects.box = create("Frame", {
+		Name = "Box",
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 3,
+	}, espGui)
+	corner(objects.box, 2)
+	objects.boxStroke = stroke(objects.box, ENEMY, 1.5, 0.05)
 	objects.healthBg = create("Frame", {
+		Name = "HealthBg",
 		BackgroundColor3 = Color3.fromRGB(10, 12, 18),
 		BackgroundTransparency = 0.2,
 		BorderSizePixel = 0,
 		Visible = false,
+		ZIndex = 4,
 	}, espGui)
 	corner(objects.healthBg, 2)
 	objects.healthFill = create("Frame", {
+		Name = "HealthFill",
 		Size = UDim2.new(1, 0, 1, 0),
 		Position = UDim2.new(0, 0, 1, 0),
 		AnchorPoint = Vector2.new(0, 1),
@@ -403,7 +465,8 @@ local function newEspObjects()
 	}, objects.healthBg)
 	corner(objects.healthFill, 2)
 	objects.name = label(espGui, {
-		Size = UDim2.fromOffset(180, 16),
+		Name = "Name",
+		Size = UDim2.fromOffset(200, 16),
 		TextSize = 13,
 		Font = Enum.Font.GothamBold,
 		TextColor3 = Color3.fromRGB(255, 255, 255),
@@ -411,44 +474,51 @@ local function newEspObjects()
 		TextStrokeTransparency = 0.35,
 		TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
 		Visible = false,
+		ZIndex = 5,
 	})
-	objects.tracer = create("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		BackgroundColor3 = ENEMY,
-		BackgroundTransparency = 0.35,
-		BorderSizePixel = 0,
-		Visible = false,
-	}, espGui)
 	objects.highlight = nil
+	objects.highlightFailed = false
 	return objects
 end
 
 local function hideEspObjects(objects)
-	objects.box.Visible = false
-	objects.fill.Visible = false
-	objects.healthBg.Visible = false
-	objects.name.Visible = false
-	objects.tracer.Visible = false
+	if not objects then
+		return
+	end
+	for _, key in ipairs({ "box", "fill", "healthBg", "name", "tracer" }) do
+		local item = objects[key]
+		if item then
+			item.Visible = false
+		end
+	end
 	if objects.highlight then
-		objects.highlight.Enabled = false
+		pcall(function()
+			objects.highlight.Enabled = false
+		end)
 	end
 end
 
 local function destroyEspObjects(objects)
+	if not objects then
+		return
+	end
 	for _, key in ipairs({ "box", "fill", "healthBg", "name", "tracer" }) do
 		local item = objects[key]
 		if item then
-			item:Destroy()
+			pcall(function()
+				item:Destroy()
+			end)
 		end
 	end
 	if objects.highlight then
-		objects.highlight:Destroy()
+		pcall(function()
+			objects.highlight:Destroy()
+		end)
 	end
 end
 
 local function updateTargetEsp(target, cam, viewport, seen)
 	local model = target.model
-	local objects = espCache[model]
 	seen[model] = true
 
 	local teammate = false
@@ -464,19 +534,21 @@ local function updateTargetEsp(target, cam, viewport, seen)
 		color = NPC_COLOR
 	end
 
+	local objects = espCache[model]
 	local box = nil
 	local hum, root, head = target.hum, target.root, target.head
 	local allowed = (not teammate) or (not State.espTeam)
-	if allowed then
+	if allowed and root then
 		local rootPos = root.Position
-		local dist = (rootPos - cam.CFrame.Position).Magnitude
+		local camPos = cam.CFrame.Position
+		local dist = (rootPos - camPos).Magnitude
 		if dist <= State.espDist then
-			local headY = rootPos.Y + 2.6
+			local topY = rootPos.Y + 2.5
 			if head then
-				headY = head.Position.Y + head.Size.Y * 0.5 + 0.4
+				topY = head.Position.Y + 0.5
 			end
-			local topSp = cam:WorldToViewportPoint(Vector3.new(rootPos.X, headY, rootPos.Z))
-			local botSp = cam:WorldToViewportPoint(Vector3.new(rootPos.X, rootPos.Y - 2.9, rootPos.Z))
+			local topSp = cam:WorldToViewportPoint(Vector3.new(rootPos.X, topY, rootPos.Z))
+			local botSp = cam:WorldToViewportPoint(Vector3.new(rootPos.X, rootPos.Y - 2.8, rootPos.Z))
 			if topSp.Z > 0 and botSp.Z > 0 then
 				local y1 = math.clamp(topSp.Y, 0, viewport.Y)
 				local y2 = math.clamp(botSp.Y, 0, viewport.Y)
@@ -493,8 +565,6 @@ local function updateTargetEsp(target, cam, viewport, seen)
 						midX = midX,
 						bottom = y2,
 						dist = dist,
-						health = hum and hum.Health or 1,
-						maxHealth = hum and hum.MaxHealth or 1,
 					}
 				end
 			end
@@ -513,22 +583,27 @@ local function updateTargetEsp(target, cam, viewport, seen)
 		espCache[model] = objects
 	end
 
-	-- Leuchten
-	if State.espGlow then
-		if not objects.highlight or objects.highlight.Parent ~= model then
-			if objects.highlight then
-				objects.highlight:Destroy()
+	-- Leuchten (Highlight): Fehler hier dürfen das ESP nicht stoppen
+	if State.espGlow and not objects.highlightFailed then
+		pcall(function()
+			if not objects.highlight or objects.highlight.Parent ~= model then
+				if objects.highlight then
+					objects.highlight:Destroy()
+				end
+				local highlight = Instance.new("Highlight")
+				highlight.FillTransparency = 0.72
+				highlight.OutlineTransparency = 0.05
+				highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+				highlight.Parent = model
+				objects.highlight = highlight
 			end
-			local highlight = Instance.new("Highlight")
-			highlight.FillTransparency = 0.72
-			highlight.OutlineTransparency = 0.05
-			highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-			highlight.Parent = model
-			objects.highlight = highlight
+			objects.highlight.Enabled = true
+			objects.highlight.FillColor = color
+			objects.highlight.OutlineColor = color
+		end)
+		if not objects.highlight then
+			objects.highlightFailed = true
 		end
-		objects.highlight.Enabled = true
-		objects.highlight.FillColor = color
-		objects.highlight.OutlineColor = color
 	elseif objects.highlight then
 		objects.highlight.Enabled = false
 	end
@@ -536,19 +611,24 @@ local function updateTargetEsp(target, cam, viewport, seen)
 	-- Box + Füllung
 	objects.box.Position = UDim2.fromOffset(box.x, box.y)
 	objects.box.Size = UDim2.fromOffset(box.w, box.h)
-	objects.box.Visible = State.espBox
+	objects.box.Visible = State.espBox and true or false
 	objects.boxStroke.Color = color
-	objects.boxStroke.Enabled = State.espBox
+	objects.boxStroke.Enabled = State.espBox and true or false
 	objects.fill.Position = UDim2.fromOffset(box.x, box.y)
 	objects.fill.Size = UDim2.fromOffset(box.w, box.h)
 	objects.fill.BackgroundColor3 = color
-	objects.fill.Visible = State.espBox
+	objects.fill.Visible = State.espBox and true or false
 
 	-- Lebensbalken
-	local pct = math.clamp(box.health / math.max(box.maxHealth, 1), 0, 1)
+	local health = tonumber(hum and hum.Health) or 1
+	local maxHealth = tonumber(hum and hum.MaxHealth) or 1
+	if maxHealth <= 0 then
+		maxHealth = 1
+	end
+	local pct = math.clamp(health / maxHealth, 0, 1)
 	objects.healthBg.Position = UDim2.fromOffset(box.x - 7, box.y)
 	objects.healthBg.Size = UDim2.fromOffset(3, box.h)
-	objects.healthBg.Visible = State.espHealth
+	objects.healthBg.Visible = State.espHealth and true or false
 	objects.healthFill.Size = UDim2.new(1, 0, pct, 0)
 	objects.healthFill.BackgroundColor3 = BAD:Lerp(GOOD, pct)
 
@@ -557,9 +637,9 @@ local function updateTargetEsp(target, cam, viewport, seen)
 	if target.player then
 		displayName = target.player.Name
 	end
-	objects.name.Position = UDim2.fromOffset(box.midX - 90, box.y - 19)
+	objects.name.Position = UDim2.fromOffset(box.midX - 100, box.y - 19)
 	objects.name.Text = string.format("%s  ·  %dm", displayName, math.floor(box.dist * 0.28 + 0.5))
-	objects.name.Visible = State.espName
+	objects.name.Visible = State.espName and true or false
 
 	-- Tracer
 	if State.espTracer then
@@ -583,25 +663,65 @@ local function updateTargetEsp(target, cam, viewport, seen)
 	return true, isEnemy
 end
 
+-- Marker am aktuellen Aimbot-Ziel -------------------------------------------------
+
+local aimMarker = create("Frame", {
+	Name = "AimMarker",
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Size = UDim2.fromOffset(11, 11),
+	BackgroundTransparency = 1,
+	Rotation = 45,
+	Visible = false,
+	ZIndex = 6,
+}, espGui)
+corner(aimMarker, 2)
+local aimMarkerStroke = stroke(aimMarker, ACCENT, 1.5, 0.05)
+
+local function updateAimMarker(cam)
+	local model = aimState.model
+	local point = aimState.point
+	if not State.aimOn or not model or not point or model.Parent == nil then
+		aimMarker.Visible = false
+		return
+	end
+	local sp = cam:WorldToViewportPoint(point)
+	if sp.Z and sp.Z > 0 then
+		aimMarker.Position = UDim2.fromOffset(sp.X, sp.Y)
+		aimMarkerStroke.Color = State.aimTeam and ACCENT or ENEMY
+		aimMarker.Visible = true
+	else
+		aimMarker.Visible = false
+	end
+end
+
 local function stepEsp(dt)
 	frameCount += 1
 	local cam = Workspace.CurrentCamera
 	if not cam then
 		return
 	end
+	if espGui.Enabled ~= true then
+		espGui.Enabled = true
+	end
+	local viewport = cam.ViewportSize
+	pcall(updateAimMarker, cam)
+
 	local enemies = 0
-	table.clear(seenModels)
+	seenModels = {}
 	if State.espOn then
-		local viewport = cam.ViewportSize
 		for _, target in ipairs(collectTargets(State.espNpc)) do
-			local shown, isEnemy = updateTargetEsp(target, cam, viewport, seenModels)
-			if shown and isEnemy then
-				enemies += 1
+			local ok, shown, isEnemy = pcall(updateTargetEsp, target, cam, viewport, seenModels)
+			if ok then
+				if shown and isEnemy then
+					enemies += 1
+				end
+			else
+				noteError("ESP-Ziel", shown)
 			end
 		end
 		for model, objects in pairs(espCache) do
 			if not seenModels[model] then
-				hideEspObjects(objects)
+				pcall(hideEspObjects, objects)
 				if model.Parent == nil then
 					pcall(destroyEspObjects, objects)
 					espCache[model] = nil
@@ -610,7 +730,7 @@ local function stepEsp(dt)
 		end
 	else
 		for _, objects in pairs(espCache) do
-			hideEspObjects(objects)
+			pcall(hideEspObjects, objects)
 		end
 	end
 	visibleEnemies = enemies
@@ -638,8 +758,8 @@ end)
 
 pcall(refreshNpcList)
 
-RunService:BindToRenderStep(AIM_STEP, Enum.RenderPriority.Last.Value - 5, onAimStep)
-RunService:BindToRenderStep(ESP_STEP, Enum.RenderPriority.Last.Value - 3, onEspStep)
+RunService:BindToRenderStep(AIM_STEP, Enum.RenderPriority.Last.Value, onAimStep)
+RunService:BindToRenderStep(ESP_STEP, Enum.RenderPriority.Last.Value - 1, onEspStep)
 
 task.spawn(function()
 	while alive do
@@ -661,19 +781,31 @@ task.spawn(function()
 			lastFrames = frameCount
 			Astro.setFps(fps)
 		end
+		local hasAim = aimState.model ~= nil and aimState.model.Parent ~= nil
 		local parts = {
+			"v" .. Astro.CONFIG.Version,
 			"Spieler: " .. tostring(playerTargets),
 			"Bots: " .. tostring(npcCount),
-			"Ziele: " .. tostring(visibleEnemies),
+			"ESP-Ziele: " .. tostring(visibleEnemies),
 			"Aimbot: " .. (if State.aimOn then "AN" else "AUS"),
 			"ESP: " .. (if State.espOn then "AN" else "AUS"),
 			"FPS: " .. tostring(fps),
 		}
-		if lastTargetName then
-			table.insert(parts, "Ziel: " .. lastTargetName)
+		if hasAim and aimState.name then
+			table.insert(parts, "Ziel: " .. aimState.name)
 		end
 		table.insert(parts, "Fehler: " .. tostring(lastError or "keiner"))
 		Astro.setDiag(table.concat(parts, "  ·  "))
+		Astro.pushStats({
+			players = playerTargets,
+			bots = npcCount,
+			targets = visibleEnemies,
+			aimTarget = if hasAim then aimState.name else nil,
+			aimPx = if hasAim then aimState.px else nil,
+			fps = fps,
+			aimOn = State.aimOn,
+			espOn = State.espOn,
+		})
 	end
 end)
 
