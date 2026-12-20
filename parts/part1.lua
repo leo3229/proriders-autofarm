@@ -1,5 +1,5 @@
 --[[
-	ProRiders Auto Farm v6 — Auto Ride mit 3 Routen, Pathfinding, Bremsen, Routen-Linie und WindUI
+	ProRiders Auto Farm v7 — Auto Ride mit 3 Karten-Routen (Pathfinding), Bremsen, Routen-Linie und WindUI
 
 	Benutzung:
 	  1. ProRiders in Roblox beitreten und warten, bis du in der Stadt bist.
@@ -13,8 +13,13 @@
 	     und kannst mit „Aufzeichnung starten“ eine eigene Route fahren.
 
 	Was es macht:
-	  - kennt die Map: PathfindingService berechnet zwischen den Wegpunkten den Weg
-	    um Gebäude, Wände und Wasser (Agent-Radius 3, kein Springen)
+	  - kennt die Map: die 3 Routen werden aus Pathfinding-Pfaden gebaut. Jedes Ziel wird
+	    per PathfindingService gesucht (Radius 3, kein Springen); die Haltepunkte sind die
+	    echten Wegpunkte des Pfads auf der Map. Ist ein Ziel nicht erreichbar, wird es
+	    verkleinert oder über freie, befahrbare Korridore (Raycast) gesetzt – nie in
+	    Gebäuden oder im Wasser
+	  - zwischen den Haltepunkten berechnet PathfindingService erneut den Weg
+	    um Gebäude, Wände und Wasser
 	  - zeichnet die Route als leuchtende Linie und markiert den nächsten Wegpunkt
 	  - scannt die Fahrbahn in 12 Richtungen (zwei Höhen + Bodenprobe auf Wasser/Löcher)
 	    und wählt die Richtung mit dem meisten freien Weg in Zielrichtung
@@ -82,6 +87,8 @@ local CONFIG = {
 	PathSpacing = 6, -- studs between path points
 	PathAgentRadius = 3, -- studs; room the pathfinder leaves to walls
 	PathAgentHeight = 5, -- studs
+	RoutePathSpacing = 10, -- studs between path points while building a route
+	RouteStopSpacing = 22, -- studs between two route stops on a generated path
 
 	-- camera
 	CameraDistance = 13, -- studs behind the rider
@@ -167,50 +174,44 @@ local probe = {
 	quietWindows = 0,
 }
 
--- Routes: the three built-in presets. Offsets are { forward, right } in studs,
--- relative to the rider when the route starts. They are snapped to the ground
--- when the route starts.
+-- The three built-in routes. Each goal is { yaw degrees, distance in studs }
+-- relative to the rider when the route starts. Goals are NOT stops: the pathfinder
+-- and the corridor scan turn them into real stops on the map (generatePresetRoute).
 local PRESET_ROUTES = {
 	{
 		name = "Route 1 · Kleine Runde",
-		offsets = {
-			{ 40, 0 },
-			{ 40, 32 },
-			{ 8, 36 },
-			{ -28, 36 },
-			{ -34, 8 },
-			{ -8, -18 },
+		goals = {
+			{ 0, 46 },
+			{ 90, 46 },
+			{ 180, 46 },
+			{ -90, 46 },
 		},
 	},
 	{
 		name = "Route 2 · Große Runde",
-		offsets = {
-			{ 100, 0 },
-			{ 81, 59 },
-			{ 31, 95 },
-			{ -31, 95 },
-			{ -81, 59 },
-			{ -100, 0 },
-			{ -81, -59 },
-			{ -31, -95 },
-			{ 31, -95 },
-			{ 81, -59 },
+		goals = {
+			{ 0, 100 },
+			{ 45, 100 },
+			{ 90, 100 },
+			{ 135, 100 },
+			{ 180, 100 },
+			{ -135, 100 },
+			{ -90, 100 },
+			{ -45, 100 },
 		},
 	},
 	{
 		name = "Route 3 · Slalom",
-		offsets = {
-			{ 30, -18 },
-			{ 55, 18 },
-			{ 80, -18 },
-			{ 105, 18 },
-			{ 132, 0 },
-			{ 150, 34 },
-			{ 140, 64 },
-			{ 100, 78 },
-			{ 55, 80 },
-			{ 15, 62 },
-			{ -14, 30 },
+		goals = {
+			{ 20, 45 },
+			{ -20, 70 },
+			{ 20, 95 },
+			{ -20, 120 },
+			{ 10, 145 },
+			{ 70, 130 },
+			{ 130, 95 },
+			{ 160, 55 },
+			{ -150, 30 },
 		},
 	},
 }
@@ -381,7 +382,7 @@ local RouteTab = Window:Tab({ Title = "Routen", Icon = "map" })
 RouteTab:Section({ Title = "Route wählen" })
 RouteTab:Dropdown({
 	Title = "Aktive Route",
-	Desc = "Die Route startet dort, wo du gerade mit dem Roller stehst",
+	Desc = "Startet am Roller; die Haltepunkte legt Pathfinding auf die Map",
 	Values = ROUTE_NAMES,
 	Value = 1,
 	Callback = function(choice)
@@ -531,6 +532,108 @@ DriveTab:Slider({
 	Value = { Min = -30, Max = 15, Default = CONFIG.CameraPitch },
 	Callback = function(value)
 		CONFIG.CameraPitch = tonumber(value) or CONFIG.CameraPitch
+	end,
+})
+
+-- Tab "Scan"
+local ScanTab = Window:Tab({ Title = "Scan", Icon = "scan" })
+ScanTab:Section({ Title = "Raycast-Scan" })
+ScanTab:Slider({
+	Title = "Scan-Reichweite",
+	Desc = "Studs",
+	Step = 1,
+	Value = { Min = 15, Max = 60, Default = CONFIG.ScanRange },
+	Callback = function(value)
+		CONFIG.ScanRange = tonumber(value) or CONFIG.ScanRange
+	end,
+})
+ScanTab:Slider({
+	Title = "Bremsabstand",
+	Desc = "Studs – davor bremst der Roller ab",
+	Step = 1,
+	Value = { Min = 5, Max = 20, Default = CONFIG.BrakeDistance },
+	Callback = function(value)
+		CONFIG.BrakeDistance = tonumber(value) or CONFIG.BrakeDistance
+	end,
+})
+ScanTab:Slider({
+	Title = "Eingeklemmt ab",
+	Desc = "Studs – weniger freier Weg überall = zurücksetzen",
+	Step = 1,
+	Value = { Min = 2, Max = 12, Default = CONFIG.BoxedInDistance },
+	Callback = function(value)
+		CONFIG.BoxedInDistance = tonumber(value) or CONFIG.BoxedInDistance
+	end,
+})
+ScanTab:Section({ Title = "Rettung" })
+ScanTab:Slider({
+	Title = "Stuck-Tempo",
+	Desc = "Studs pro Sekunde – darunter gilt es als festgefahren",
+	Step = 0.5,
+	Value = { Min = 1, Max = 8, Default = CONFIG.StuckSpeed },
+	Callback = function(value)
+		CONFIG.StuckSpeed = tonumber(value) or CONFIG.StuckSpeed
+	end,
+})
+ScanTab:Slider({
+	Title = "Stuck-Zeit",
+	Desc = "Sekunden ohne Bewegung, bevor zurückgesetzt wird",
+	Step = 0.1,
+	Value = { Min = 1, Max = 6, Default = CONFIG.StuckTime },
+	Callback = function(value)
+		CONFIG.StuckTime = tonumber(value) or CONFIG.StuckTime
+	end,
+})
+ScanTab:Slider({
+	Title = "Rückwärts-Zeit",
+	Desc = "Sekunden",
+	Step = 0.1,
+	Value = { Min = 0.5, Max = 3, Default = CONFIG.ReverseTime },
+	Callback = function(value)
+		CONFIG.ReverseTime = tonumber(value) or CONFIG.ReverseTime
+	end,
+})
+ScanTab:Slider({
+	Title = "Max. Fehlversuche",
+	Desc = "Danach pausiert die Farm",
+	Step = 1,
+	Value = { Min = 1, Max = 10, Default = CONFIG.MaxUnstickFails },
+	Callback = function(value)
+		CONFIG.MaxUnstickFails = math.floor((tonumber(value) or CONFIG.MaxUnstickFails) + 0.5)
+	end,
+})
+ScanTab:Section({ Title = "Navigation" })
+ScanTab:Toggle({
+	Title = "Pathfinding (Map)",
+	Desc = "Berechnet den Weg um Gebäude und Wasser",
+	Value = true,
+	Callback = function(on)
+		CONFIG.UsePathfinding = on
+		invalidateNavigation()
+	end,
+})
+ScanTab:Section({ Title = "Auto-Mount" })
+ScanTab:Toggle({
+	Title = "Automatisch aufsteigen",
+	Value = true,
+	Callback = function(on)
+		CONFIG.AutoMount = on
+	end,
+})
+ScanTab:Toggle({
+	Title = "Handy → Garage → Spawn klicken",
+	Value = true,
+	Callback = function(on)
+		CONFIG.AutoUiClick = on
+	end,
+})
+ScanTab:Slider({
+	Title = "Suchradius Roller",
+	Desc = "Studs",
+	Step = 5,
+	Value = { Min = 30, Max = 400, Default = CONFIG.MountSearchRange },
+	Callback = function(value)
+		CONFIG.MountSearchRange = tonumber(value) or CONFIG.MountSearchRange
 	end,
 })
 
