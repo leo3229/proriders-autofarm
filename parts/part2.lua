@@ -276,10 +276,19 @@ local function scanCorridors(origin, seekYaw, stopped)
 end
 
 -- Auto mount: seats, prompts, phone UI ----------------------------------------
+-- The helpers live in a do block: Roblox allows only 200 locals per chunk, and
+-- helpers that are not needed later free their registers at the end of the block.
 
+local tryAutoMount
 local cachedSeats = {}
-local cachedPrompts = {}
 local cachedScooters = {}
+local cachedPrompts = {}
+local mountNote = "–"
+local isOwnInterface
+local isButtonVisible
+
+do
+
 local mountCacheAt = 0
 local lastPromptAt = 0
 local lastSeatAt = 0
@@ -290,7 +299,6 @@ local lastJumpAt = 0
 local lastClickAt = 0
 local lastProgressAt = 0
 local lastWalkPos = nil
-local mountNote = "–"
 
 local SCOOTER_WORDS = { "scooter", "roller", "kukirin", "escooter", "e-scooter", "moped", "e-bike", "ebike" }
 local RIDE_PROMPT_WORDS = {
@@ -338,7 +346,7 @@ local function matchesAny(text, patterns)
 	return false
 end
 
-local function isButtonVisible(button)
+isButtonVisible = function(button)
 	if button.AbsoluteSize.X <= 0 or button.AbsoluteSize.Y <= 0 then
 		return false
 	end
@@ -371,7 +379,7 @@ local function buttonSearchText(button)
 	return table.concat(pieces, " ")
 end
 
-local function isOwnInterface(instance)
+isOwnInterface = function(instance)
 	local node = instance
 	while node and node ~= game do
 		if node:IsA("ScreenGui") then
