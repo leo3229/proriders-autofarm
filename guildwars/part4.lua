@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v4.1 · Teil 4/5 · Tabs (Main, Aimbot, ESP, Optionen) + Mount
+--  ASTRO HUB · v5.0 · Teil 4/6 · Tabs (Main, Aimbot, ESP, Optionen) + Mount
 -- ============================================================================
 
 local Players = game:GetService("Players")
@@ -192,6 +192,7 @@ local function buildMain(tab)
 		Opened = true,
 	})
 	addToggle(quick, "Aimbot an/aus", "Kamera zieht zum nächsten Ziel", "aimOn")
+	addToggle(quick, "Silent Aim an/aus", "Schüsse werden aufs Ziel im Silent-Feld umgelenkt", "silentOn")
 	addToggle(quick, "ESP an/aus", "Kisten, Namen, Linien & Leuchten", "espOn")
 
 	local about = tab:Section({
@@ -220,13 +221,26 @@ local function buildAimbot(tab)
 
 	local s2 = tab:Section({
 		Title = "Ziel-Suche",
-		Desc = "FOV in Pixeln bei 720p · Glättung 0.05 = sehr schnell, 1 = langsam",
+		Desc = "FOV in Pixeln bei 720p · Glättung 0.05 = sehr schnell, 1 = langsam · Vorhalt = Vorhersage",
 		Opened = true,
 	})
 	addSlider(s2, "Sichtfeld (FOV)", "aimFov", 30, 500, 5)
 	addSlider(s2, "Glättung", "aimSmooth", 0.05, 1, 0.05)
 	addSlider(s2, "Reichweite", "aimRange", 50, 1500, 25)
 	addDropdown(s2, "Zielpunkt", "aimPart", { "Kopf", "Brust", "Körper" })
+	addSlider(s2, "Vorhalt (Sekunden)", "aimPredict", 0, 0.25, 0.01)
+
+	local sS = tab:Section({
+		Title = "Silent Aim",
+		Desc = "Lenkt TirArme-Schüsse aufs Ziel um · Kamera muss nicht zielen",
+		Opened = true,
+	})
+	addToggle(sS, "Silent Aim an", "Jeder Schuss bekommt das Ziel im Silent-Feld", "silentOn")
+	addSlider(sS, "Silent-Feld (FOV)", "silentFov", 30, 600, 10)
+	addSlider(sS, "Silent-Reichweite", "silentRange", 50, 1500, 25)
+	addDropdown(sS, "Silent-Zielpunkt", "silentPart", { "Kopf", "Brust", "Körper" })
+	addToggle(sS, "Sichtlinie prüfen (Wand-Check)", nil, "silentWall")
+	addToggle(sS, "Nur Gegner (Team-Prüfung)", "Standardmäßig aus", "silentTeam")
 
 	local s3 = tab:Section({
 		Title = "Filter",
@@ -328,7 +342,7 @@ local function buildSettings(tab)
 	})
 	s4:Paragraph({
 		Title = "Astro Hub v" .. CONFIG.Version,
-		Desc = "Eigenes UI ohne externe Bibliothek · Profil, Aimbot und ESP. Silent Aim folgt, sobald die Dumper-Daten da sind.",
+		Desc = "Eigenes UI ohne externe Bibliothek · Profil, Aimbot mit Vorhalt, Silent Aim und ESP.",
 	})
 end
 
