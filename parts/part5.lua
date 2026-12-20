@@ -1,9 +1,3 @@
-	if pausedStuck then
-		releaseMovementKeys()
-		setStatus("Festgefahren – bitte Roller neu setzen", "error")
-		return
-	end
-
 	local speed, travelYaw = readMotion(ride)
 
 	-- Reverse phase after getting stuck.
@@ -378,6 +372,8 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	end
 end)
 
+do -- tail: diagnostics, status loop, farm tick, shutdown
+
 local function visibleButtonList()
 	local list = {}
 	local seen = {}
@@ -596,3 +592,5 @@ end
 executorEnv.ProRidersAutoFarmStop = stopScript
 
 setStatus("Suche Roller …", "info")
+
+end -- do (tail)
