@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v8.3 · Teil 2/7 · UI-Bausteine (Design-fähig)
+--  ASTRO HUB · v8.4 · Teil 2/7 · UI-Bausteine (Design-fähig)
 -- ============================================================================
 
 local P = Astro.PALETTE
@@ -129,8 +129,6 @@ local function makeToggle(parent, cfg)
 	}, row)
 	corner(switch, "pill")
 	local swStroke = stroke(switch, P.rowLine, 1, 0.55)
-	local swGrad = gradient(switch, P.cyan, P.violet, 0)
-	swGrad.Enabled = false
 	local knob = create("Frame", {
 		Name = "Knob",
 		AnchorPoint = Vector2.new(0, 0.5),
@@ -150,8 +148,6 @@ local function makeToggle(parent, cfg)
 	local value = cfg.Value and true or false
 	local function visual(animate)
 		local pal = Astro.PALETTE
-		swGrad.Color = seq(pal.cyan, pal.violet)
-		swGrad.Enabled = value
 		switch.BackgroundColor3 = value and pal.cyan or pal.track
 		swStroke.Color = value and pal.cyan or pal.rowLine
 		swStroke.Transparency = value and 0.45 or 0.55
@@ -219,21 +215,14 @@ local function makeSlider(parent, cfg)
 		TextSize = 13,
 		Font = Enum.Font.GothamMedium,
 	})
-	local chip = create("Frame", {
+	local valueLabel = label(row, {
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -12, 0, TOUCH and 6 or 5),
-		Size = UDim2.fromOffset(64, 18),
-		BackgroundColor3 = P.cyan,
-		BackgroundTransparency = 0.88,
-		BorderSizePixel = 0,
-	}, row)
-	corner(chip, "pill")
-	local valueLabel = label(chip, {
-		Size = UDim2.fromScale(1, 1),
+		Position = UDim2.new(1, -14, 0, TOUCH and 8 or 7),
+		Size = UDim2.fromOffset(64, 16),
 		Text = "",
 		TextSize = 11,
 		TextColor3 = P.cyan,
-		TextXAlignment = Enum.TextXAlignment.Center,
+		TextXAlignment = Enum.TextXAlignment.Right,
 		Font = Enum.Font.Code,
 	})
 	local track = create("Frame", {
@@ -251,7 +240,6 @@ local function makeSlider(parent, cfg)
 		BorderSizePixel = 0,
 	}, track)
 	corner(fill, "pill")
-	local fillGrad = gradient(fill, P.cyan, P.violet, 0)
 	local knobSize = TOUCH and 16 or 14
 	local knob = create("Frame", {
 		Name = "Knob",
@@ -349,11 +337,9 @@ local function makeSlider(parent, cfg)
 		row.BackgroundColor3 = pal.row
 		rowStroke.Color = pal.rowLine
 		title.TextColor3 = pal.text
-		chip.BackgroundColor3 = pal.cyan
 		valueLabel.TextColor3 = pal.cyan
 		track.BackgroundColor3 = pal.track
 		fill.BackgroundColor3 = pal.cyan
-		fillGrad.Color = seq(pal.cyan, pal.violet)
 		knob.BackgroundColor3 = pal.knob
 		knobStroke.Color = pal.knobLine
 		visual()
@@ -555,7 +541,6 @@ local function makeButton(parent, cfg)
 		AutoButtonColor = false,
 	}, parent)
 	corner(btn, "row")
-	local btnGrad = gradient(btn, accent(), P.violet, 0)
 	local btnStroke = stroke(btn, P.ink, 1, 0.65)
 	local btnLabel = label(btn, {
 		Size = UDim2.fromScale(1, 1),
@@ -569,7 +554,6 @@ local function makeButton(parent, cfg)
 		local pal = Astro.PALETTE
 		local c = accent()
 		btn.BackgroundColor3 = c
-		btnGrad.Color = seq(c, pal.violet)
 		btnStroke.Color = pal.ink
 		btnLabel.TextColor3 = pal.ink
 	end)
