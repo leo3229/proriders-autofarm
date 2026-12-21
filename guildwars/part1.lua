@@ -1,6 +1,6 @@
 -- ============================================================================
---  ASTRO HUB · v6.2 · GUILD WARS
---  Teil 1/5 · Kern, Konfiguration, Bild-Helfer, Overlay (FPS + Toggle)
+--  ASTRO HUB · v7.0 · GUILD WARS
+--  Teil 1/5 · Kern, Konfiguration, Bild-Helfer, Overlay (FPS + Toggle + AIM-Knopf)
 -- ============================================================================
 
 if type(getgenv) == "function" then
@@ -16,6 +16,12 @@ local Workspace = game:GetService("Workspace")
 local TweenService = game:GetService("TweenService")
 local lp = Players.LocalPlayer
 
+local touchOK, touchOn, keyboardOn = pcall(function()
+	return UserInputService.TouchEnabled, UserInputService.KeyboardEnabled
+end)
+local isTouch = touchOK and touchOn == true
+local isMobile = isTouch and keyboardOn ~= true
+
 -- Eigenes Logo hier eintragen: "rbxassetid://1234567890" oder "https://…"
 --   LogoImage   = Banner oben im Main-Tab + Icon im Header
 --   ToggleImage = rundes, immer sichtbares Toggle-Symbol (leer = LogoImage)
@@ -24,12 +30,13 @@ local CONFIG = {
 	LogoImage = "",
 	ToggleImage = "",
 	ToggleSize = 58,
-	Version = "6.2",
+	Version = "7.0",
 }
 
 local DEFAULTS = {
 	aimOn = true,
-	aimHold = false,
+	aimHold = isMobile,
+	aimBtn = isTouch,
 	aimCircle = true,
 	aimCross = true,
 	aimFov = 220,
@@ -64,7 +71,21 @@ local Astro = {
 	statListeners = {},
 	uiRefs = {},
 	open = false,
+	aimHeld = false,
+	isTouch = isTouch,
+	isMobile = isMobile,
 }
+
+function Astro.setState(key, value)
+	State[key] = value
+	for _, ref in ipairs(Astro.uiRefs) do
+		if ref.key == key then
+			pcall(function()
+				ref.el:Set(value)
+			end)
+		end
+	end
+end
 
 -- Farben ------------------------------------------------------------------------
 
@@ -516,6 +537,7 @@ local toggleImage = create("ImageLabel", {
 	Visible = false,
 }, toggle)
 local toggleHit = create("TextButton", {
+	Name = "ToggleHit",
 	Size = UDim2.fromScale(1, 1),
 	BackgroundTransparency = 1,
 	Text = "",
@@ -560,14 +582,103 @@ local function clampToggle()
 	toggle.Position = UDim2.fromOffset(math.floor(x), math.floor(y))
 end
 
+-- Mobil: AIM-Knopf (halten = zielen, ziehen = verschieben) ----------------------
+
+local AIM_BTN_SIZE = 66
+local aimBtn = create("Frame", {
+	Name = "AstroAimBtn",
+	Size = UDim2.fromOffset(AIM_BTN_SIZE, AIM_BTN_SIZE),
+	BackgroundColor3 = PALETTE.cyan,
+	BorderSizePixel = 0,
+	ClipsDescendants = true,
+	Visible = false,
+}, overlayGui)
+corner(aimBtn, 999)
+local aimBtnScale = create("UIScale", { Scale = 1 }, aimBtn)
+local aimBtnGrad = gradient(aimBtn, PALETTE.cyan, PALETTE.violet, 45)
+local aimBtnStroke = stroke(aimBtn, Color3.fromRGB(255, 255, 255), 1.5, 0.35)
+label(aimBtn, {
+	Size = UDim2.fromScale(1, 1),
+	Text = "AIM",
+	Font = Enum.Font.GothamBlack,
+	TextSize = 18,
+	TextColor3 = PALETTE.ink,
+	TextXAlignment = Enum.TextXAlignment.Center,
+})
+local aimBtnDot = create("Frame", {
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -9, 0, 9),
+	Size = UDim2.fromOffset(9, 9),
+	BackgroundColor3 = PALETTE.ink,
+	BackgroundTransparency = 0.65,
+	BorderSizePixel = 0,
+}, aimBtn)
+corner(aimBtnDot, 999)
+local aimBtnHit = create("TextButton", {
+	Name = "AimBtnHit",
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+	Text = "",
+	AutoButtonColor = false,
+}, aimBtn)
+
+local aimBtnPos = nil
+
+local function clampAimBtn()
+	local vp = viewport()
+	local size = AIM_BTN_SIZE * layoutScale
+	if aimBtnPos == nil then
+		aimBtnPos = Vector2.new(vp.X - size - 24, math.floor(vp.Y * 0.62))
+	end
+	local x = math.clamp(aimBtnPos.X, 8, math.max(8, vp.X - size - 8))
+	local y = math.clamp(aimBtnPos.Y, 8, math.max(8, vp.Y - size - 8))
+	aimBtnPos = Vector2.new(x, y)
+	aimBtn.Position = UDim2.fromOffset(math.floor(x), math.floor(y))
+end
+
+Astro.resetAimBtn = function()
+	aimBtnPos = nil
+	clampAimBtn()
+end
+
+local aimBtnActive = nil
+function Astro.refreshAimButton()
+	local show = State.aimBtn and true or false
+	if aimBtn.Visible ~= show then
+		aimBtn.Visible = show
+	end
+	if not show then
+		return
+	end
+	aimBtnScale.Scale = layoutScale
+	local active
+	if State.aimHold then
+		active = State.aimOn == true and Astro.aimHeld == true
+	else
+		active = State.aimOn == true
+	end
+	if active ~= aimBtnActive then
+		aimBtnActive = active
+		aimBtnGrad.Enabled = not active
+		aimBtn.BackgroundColor3 = active and PALETTE.green or PALETTE.cyan
+		aimBtnStroke.Transparency = active and 0.15 or 0.35
+		aimBtnDot.BackgroundColor3 = active and Color3.fromRGB(255, 255, 255) or PALETTE.ink
+		aimBtnDot.BackgroundTransparency = active and 0.05 or 0.65
+	end
+end
+
 local function refreshOverlay()
 	local vp = viewport()
-	layoutScale = math.clamp(vp.Y / 780, 0.75, 1.25)
+	layoutScale = math.clamp(vp.Y / 780, isTouch and 0.8 or 0.75, 1.25)
 	toggleScale.Scale = layoutScale
 	fpsScale.Scale = layoutScale
-	fpsPill.Position = UDim2.new(0.5, 0, 0, 10)
+	fpsPill.Position = UDim2.new(0.5, 0, 0, (isTouch and vp.X < vp.Y) and 44 or 10)
 	clampToggle()
+	clampAimBtn()
+	Astro.refreshAimButton()
 end
+
+Astro.refreshOverlay = refreshOverlay
 
 Astro.resetToggle = function()
 	togglePos = nil
@@ -576,19 +687,23 @@ end
 
 do
 	local dragging, moved = false, false
-	local startPos, startInput = nil, nil
+	local startPos, startInput, activeInput = nil, nil, nil
 	toggleHit.InputBegan:Connect(function(input)
 		local kind = input.UserInputType
+		if dragging then
+			return
+		end
 		if kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch then
 			dragging = true
 			moved = false
+			activeInput = input
 			startPos = togglePos or Vector2.new(0, 0)
 			startInput = input.Position
 			pcall(Astro.tween, toggleScale, 0.1, { Scale = layoutScale * 0.92 })
 		end
 	end)
 	UserInputService.InputChanged:Connect(function(input)
-		if not dragging then
+		if not dragging or input ~= activeInput then
 			return
 		end
 		local kind = input.UserInputType
@@ -604,16 +719,73 @@ do
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)
-		if not dragging then
+		if not dragging or input ~= activeInput then
 			return
 		end
 		local kind = input.UserInputType
 		if kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch then
 			dragging = false
+			activeInput = nil
 			pcall(Astro.tween, toggleScale, 0.14, { Scale = layoutScale }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 			if not moved and Astro.toggleWindow then
 				pcall(Astro.toggleWindow)
 			end
+		end
+	end)
+end
+
+do
+	local dragging, moved = false, false
+	local startPos, startInput, activeInput = nil, nil, nil
+	aimBtnHit.InputBegan:Connect(function(input)
+		local kind = input.UserInputType
+		if dragging then
+			return
+		end
+		if kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch then
+			dragging, moved = true, false
+			activeInput = input
+			startPos = aimBtnPos or Vector2.new(0, 0)
+			startInput = input.Position
+			if State.aimHold then
+				Astro.aimHeld = true
+			end
+			pcall(Astro.tween, aimBtnScale, 0.1, { Scale = layoutScale * 0.9 })
+			Astro.refreshAimButton()
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if not dragging or input ~= activeInput then
+			return
+		end
+		local kind = input.UserInputType
+		if kind == Enum.UserInputType.MouseMovement or kind == Enum.UserInputType.Touch then
+			local delta = input.Position - startInput
+			if not moved and (math.abs(delta.X) > 8 or math.abs(delta.Y) > 8) then
+				moved = true
+			end
+			if moved then
+				aimBtnPos = startPos + delta
+				clampAimBtn()
+			end
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if not dragging or input ~= activeInput then
+			return
+		end
+		local kind = input.UserInputType
+		if kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch then
+			dragging = false
+			activeInput = nil
+			if Astro.aimHeld then
+				Astro.aimHeld = false
+			end
+			pcall(Astro.tween, aimBtnScale, 0.14, { Scale = layoutScale }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+			if not moved and not State.aimHold then
+				Astro.setState("aimOn", not State.aimOn)
+			end
+			Astro.refreshAimButton()
 		end
 	end)
 end
@@ -655,3 +827,7 @@ function Astro.pushStats(stats)
 		pcall(fn, stats)
 	end
 end
+
+Astro.onStats(function()
+	Astro.refreshAimButton()
+end)
