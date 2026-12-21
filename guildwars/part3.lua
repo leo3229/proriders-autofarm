@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v8.0 · Teil 3/7 · Fenster, Design-Deko, Tabs, Hinweise
+--  ASTRO HUB · v8.1 · Teil 3/7 · Fenster, Design-Deko, Tabs, Hinweise
 -- ============================================================================
 
 local WIN_W, WIN_H = 720, 486
@@ -343,7 +343,7 @@ function ui.build()
 	local online = label(footer, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.fromOffset(150, 14), Text = "●  ONLINE", TextSize = 10, TextColor3 = P.green, Font = Enum.Font.Code })
 	local sbRight = label(footer, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(430, 14), Text = "FPS –  ·  Spieler –  ·  Ziele –", TextSize = 10, TextColor3 = P.dim, TextXAlignment = Enum.TextXAlignment.Right, Font = Enum.Font.Code })
 	Astro.onStats(function(stats)
-		local right = string.format("FPS %s  ·  Spieler %s  ·  Ziele %s", tostring(stats.fps or "–"), tostring(stats.players or "–"), tostring(stats.targets or "–"))
+		local right = string.format("FPS %s  ·  Spieler %s/%s  ·  Ziele %s", tostring(stats.fps or "–"), tostring(stats.tracked or stats.players or "–"), tostring(stats.total or "–"), tostring(stats.targets or "–"))
 		if sbRight.Text ~= right then
 			sbRight.Text = right
 		end
