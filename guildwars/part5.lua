@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v8.0 · Teil 5/7 · Charaktere, Ziele, Aimbot (jede Kamera)
+--  ASTRO HUB · v8.1 · Teil 5/7 · Charaktere, Ziele, Aimbot (jede Kamera)
 -- ============================================================================
 
 -- Spieler-Charakter finden ------------------------------------------------------
@@ -9,15 +9,15 @@ function Astro.characterInfo(holder)
 	if not holder then
 		return nil, nil, nil, nil, "kein Char"
 	end
-	local char = holder.Character
-	if char == nil then
-		char = holder
+	local char = holder
+	if holder:IsA("Player") then
+		char = holder.Character
 	end
 	if not char or not char:IsA("Model") or not char.Parent then
 		return nil, nil, nil, nil, "kein Char"
 	end
 	local hum = char:FindFirstChildOfClass("Humanoid")
-	if hum and hum.Health <= 0 then
+	if hum and (tonumber(hum.Health) or 0) <= 0 then
 		return nil, nil, nil, nil, "tot"
 	end
 	local root = char:FindFirstChild("HumanoidRootPart")
@@ -37,24 +37,7 @@ function Astro.characterInfo(holder)
 	return char, hum, root, head
 end
 
--- Ersatz, falls player.Character (noch) leer ist: Modell mit Spielernamen suchen
-function Astro.findNamedCharacter(player)
-	local ok, model = pcall(function()
-		local direct = Workspace:FindFirstChild(player.Name)
-		if direct and direct:IsA("Model") then
-			return direct
-		end
-		for _, folderName in ipairs({ "Players", "Joueurs", "Characters", "Personnages" }) do
-			local folder = Workspace:FindFirstChild(folderName)
-			local child = folder and folder:FindFirstChild(player.Name)
-			if child and child:IsA("Model") then
-				return child
-			end
-		end
-		return nil
-	end)
-	return ok and model or nil
-end
+-- Charakter-Suche (Cache + Workspace-Scan) und resolveCharacter stehen in Teil 7.
 
 -- Sichtlinie (Wand-Check) -------------------------------------------------------
 -- Strahl vom eigenen Kopf zum Zielpunkt. Nur echte, undurchsichtige Waende
@@ -141,6 +124,14 @@ function Astro.hasLineOfSight(hintPos, targetPos, targetChar)
 	local ignore = {}
 	if lp.Character then
 		table.insert(ignore, lp.Character)
+		local outer = lp.Character.Parent -- z. B. Fahrzeug: blockiert nicht die Sicht
+		for _ = 1, 3 do
+			if outer == nil or outer == Workspace then
+				break
+			end
+			table.insert(ignore, outer)
+			outer = outer.Parent
+		end
 	end
 	if targetChar then
 		table.insert(ignore, targetChar)
@@ -245,40 +236,48 @@ end
 local targets = {}
 local targetsAt = 0
 local targetsDirty = true
-local targetStats = { total = 0, force = 0, dead = 0, nochar = 0 }
+local targetStats = { server = 0, total = 0, tracked = 0, force = 0, dead = 0, nochar = 0, missing = { dead = {}, nochar = {} } }
 
 local function refreshTargets()
 	targetsDirty = false
 	targetsAt = os.clock()
 	local list = {}
 	local total, force, dead, nochar = 0, 0, 0, 0
-	for _, player in ipairs(Players:GetPlayers()) do
+	local missDead, missNo = {}, {}
+	local all = Players:GetPlayers()
+	for _, player in ipairs(all) do
 		if player ~= lp then
 			total += 1
-			local okC, char, hum, root, head, why = pcall(Astro.characterInfo, player)
-			if okC and char == nil and why == "kein Char" then
-				local model = Astro.findNamedCharacter(player)
-				if model then
-					okC, char, hum, root, head, why = pcall(Astro.characterInfo, model)
-				end
+			local okP, char, hum, root, head, why = pcall(Astro.resolveCharacter, player)
+			if not okP then
+				char, why = nil, "Fehler"
 			end
-			if okC and char then
+			if char then
 				if char:FindFirstChildOfClass("ForceField") then
 					force += 1
 				end
 				list[#list + 1] = { model = char, player = player, hum = hum, root = root, head = head }
 			elseif why == "tot" then
 				dead += 1
+				if #missDead < 4 then
+					missDead[#missDead + 1] = tostring(player.Name)
+				end
 			else
 				nochar += 1
+				if #missNo < 4 then
+					missNo[#missNo + 1] = tostring(player.Name)
+				end
 			end
 		end
 	end
 	targets = list
+	targetStats.server = #all
 	targetStats.total = total
+	targetStats.tracked = #list
 	targetStats.force = force
 	targetStats.dead = dead
 	targetStats.nochar = nochar
+	targetStats.missing = { dead = missDead, nochar = missNo }
 end
 
 local function targetsValid()
