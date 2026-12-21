@@ -403,8 +403,19 @@ function Astro.cameraProject(pos)
 			if fov < 1 or fov > 179 then
 				fov = 70
 			end
-			local focal = (vp.Y * 0.5) / math.tan(math.rad(fov * 0.5))
-			return vp.X * 0.5 + (rel.X / depth) * focal, vp.Y * 0.5 - (rel.Y / depth) * focal, depth
+			local cx, cy, fullH = vp.X * 0.5, vp.Y * 0.5, vp.Y
+			if type(Astro.aimCenter) == "function" then
+				local okC, ax, ay = pcall(Astro.aimCenter, vp)
+				if okC and type(ax) == "number" and type(ay) == "number" then
+					cx, cy = ax, ay
+				end
+				local okS, sw, sh = pcall(Astro.screenSize, vp)
+				if okS and type(sh) == "number" and sh > 0 then
+					fullH = sh
+				end
+			end
+			local focal = (fullH * 0.5) / math.tan(math.rad(fov * 0.5))
+			return cx + (rel.X / depth) * focal, cy - (rel.Y / depth) * focal, depth
 		end)
 		if ok2 and type(x) == "number" and type(y) == "number" and type(z) == "number" then
 			return x, y, z
@@ -418,7 +429,7 @@ end
 local fpsPill = create("Frame", {
 	Name = "FpsPill",
 	AnchorPoint = Vector2.new(0.5, 0),
-	Size = UDim2.fromOffset(92, 26),
+	Size = UDim2.fromOffset(138, 28),
 	Position = UDim2.new(0.5, 0, 0, 10),
 	BackgroundColor3 = PALETTE.card,
 	BackgroundTransparency = 0.06,
@@ -444,10 +455,20 @@ local fpsDot = create("Frame", {
 corner(fpsDot, 999)
 local fpsLabel = label(fpsPill, {
 	Position = UDim2.fromOffset(28, 0),
-	Size = UDim2.new(1, -36, 1, 0),
+	Size = UDim2.new(1, -86, 1, 0),
 	Text = "60 FPS",
 	Font = Enum.Font.Code,
 	TextSize = 13,
+})
+local fpsBrand = label(fpsPill, {
+	AnchorPoint = Vector2.new(1, 0.5),
+	Position = UDim2.new(1, -12, 0.5, 0),
+	Size = UDim2.fromOffset(48, 12),
+	Text = "ASTRO",
+	Font = Enum.Font.Code,
+	TextSize = 10,
+	TextColor3 = PALETTE.cyan,
+	TextXAlignment = Enum.TextXAlignment.Right,
 })
 
 local lastFpsValue, lastFpsShown, lastFpsColor = 60, -1, nil
@@ -481,6 +502,7 @@ Astro.themeBind(function()
 	fpsPill.BackgroundTransparency = P.dark and 0.06 or 0.1
 	fpsStroke.Color = P.cardLine
 	fpsLabel.TextColor3 = P.text
+	fpsBrand.TextColor3 = P.cyan
 	fpsGlow.BackgroundTransparency = P.dark and 0.82 or 0.78
 	lastFpsShown = -1
 	lastFpsColor = nil
@@ -499,6 +521,16 @@ local toggle = create("Frame", {
 corner(toggle, 999)
 local toggleScale = create("UIScale", { Scale = 1 }, toggle)
 local toggleStroke = stroke(toggle, PALETTE.ink, 1, 0.5)
+local toggleInner = create("Frame", {
+	Name = "Inner",
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromScale(0.8, 0.8),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+}, toggle)
+corner(toggleInner, 999)
+local toggleInnerStroke = stroke(toggleInner, PALETTE.ink, 1, 0.8)
 local toggleGlyph = label(toggle, {
 	Size = UDim2.fromScale(1, 1),
 	Text = "A",
@@ -528,6 +560,8 @@ Astro.themeBind(function()
 	toggleStroke.Color = P.dark and Color3.fromRGB(255, 255, 255) or P.ink
 	toggleStroke.Transparency = P.dark and 0.55 or 0.72
 	toggleGlyph.TextColor3 = P.ink
+	toggleInnerStroke.Color = P.ink
+	toggleInnerStroke.Transparency = P.dark and 0.8 or 0.86
 end)
 
 local function applyToggleImage()
@@ -542,6 +576,7 @@ local function applyToggleImage()
 	toggleImage.Image = resolved
 	toggleImage.Visible = true
 	toggleGlyph.Visible = false
+	toggleInner.Visible = false
 end
 
 -- Position, Skalierung & Ziehen des Toggles -------------------------------------
