@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v6.2 · Teil 4/5 · Tabs (Main, Aimbot, ESP, Optionen)
+--  ASTRO HUB · v7.0 · Teil 4/5 · Tabs (Main, Aimbot, ESP, Optionen)
 -- ============================================================================
 
 local Players = game:GetService("Players")
@@ -10,16 +10,6 @@ local CONFIG = Astro.CONFIG
 local P = Astro.PALETTE
 local uiRefs = Astro.uiRefs
 
-local function syncKey(key, value)
-	for _, ref in ipairs(uiRefs) do
-		if ref.key == key then
-			pcall(function()
-				ref.el:Set(value)
-			end)
-		end
-	end
-end
-
 local function addToggle(parent, title, desc, key)
 	local el = parent:Toggle({
 		Title = title,
@@ -27,9 +17,7 @@ local function addToggle(parent, title, desc, key)
 		Key = key,
 		Value = State[key] and true or false,
 		Callback = function(value)
-			local v = value and true or false
-			State[key] = v
-			syncKey(key, v)
+			Astro.setState(key, value and true or false)
 		end,
 	})
 	table.insert(uiRefs, { kind = "toggle", key = key, el = el })
@@ -45,8 +33,7 @@ local function addSlider(parent, title, key, minValue, maxValue, step)
 		Step = step or 1,
 		Default = State[key],
 		Callback = function(value)
-			State[key] = value
-			syncKey(key, value)
+			Astro.setState(key, value)
 		end,
 	})
 	table.insert(uiRefs, { kind = "slider", key = key, el = el })
@@ -61,8 +48,7 @@ local function addDropdown(parent, title, key, values)
 		Value = State[key],
 		Callback = function(value)
 			if value ~= nil then
-				State[key] = value
-				syncKey(key, value)
+				Astro.setState(key, value)
 			end
 		end,
 	})
@@ -196,7 +182,7 @@ local function buildMain(tab)
 	})
 	about:Paragraph({
 		Title = "So funktioniert's",
-		Desc = "Das runde Toggle-Symbol bleibt immer sichtbar: Antippen öffnet und schließt das Fenster, Ziehen verschiebt es. Die FPS-Anzeige oben bleibt ebenfalls immer sichtbar. Auch der Kopf des Fensters lässt sich ziehen.",
+		Desc = "Das runde Toggle-Symbol bleibt immer sichtbar: Antippen öffnet und schließt das Fenster, Ziehen verschiebt es. Die FPS-Anzeige oben bleibt ebenfalls immer sichtbar. Mobil gibt es den AIM-Knopf: halten = zielen, ziehen = verschieben. Auch der Kopf des Fensters lässt sich ziehen.",
 	})
 end
 
@@ -209,7 +195,8 @@ local function buildAimbot(tab)
 		Opened = true,
 	})
 	addToggle(s1, "Aimbot an", nil, "aimOn")
-	addToggle(s1, "Nur bei Rechtsklick halten (PC)", "Mobil: aus lassen", "aimHold")
+	addToggle(s1, "Nur beim Halten zielen", "PC: Rechtsklick · Mobil: AIM-Knopf", "aimHold")
+	addToggle(s1, "AIM-Knopf anzeigen (Mobil)", "Halten = zielen · Ziehen = verschieben", "aimBtn")
 	addToggle(s1, "Fadenkreuz-Kreis zeigen", nil, "aimCircle")
 	addToggle(s1, "Fadenkreuz-Punkt zeigen", nil, "aimCross")
 
@@ -280,10 +267,13 @@ local function buildSettings(tab)
 		end,
 	})
 	s1:Button({
-		Title = "Toggle zurücksetzen",
+		Title = "Overlay zurücksetzen",
 		Id = "toggleReset",
 		Callback = function()
 			Astro.resetToggle()
+			if Astro.resetAimBtn then
+				Astro.resetAimBtn()
+			end
 		end,
 	})
 	s1:Button({
@@ -345,7 +335,7 @@ local function buildSettings(tab)
 	})
 	s4:Paragraph({
 		Title = "Astro Hub v" .. CONFIG.Version,
-		Desc = "Eigenes UI ohne externe Bibliothek · Dashboard, Aimbot mit Vorhalt und Wand-Check sowie ESP.",
+		Desc = "Eigenes UI ohne externe Bibliothek · Dashboard, Aimbot mit Vorhalt und Wand-Check, ESP und Touch-Steuerung (AIM-Knopf).",
 	})
 end
 
@@ -369,5 +359,9 @@ function Astro.mount()
 	end
 	Astro.ui.selectTab("main")
 	Astro.setOpen(true)
-	Astro.notify("Astro Hub geladen", "v" .. CONFIG.Version .. " · Toggle antippen für das Menü", P.cyan)
+	local hint = "Toggle antippen für das Menü"
+	if Astro.isTouch then
+		hint = "AIM-Knopf halten = zielen · Toggle = Menü"
+	end
+	Astro.notify("Astro Hub geladen", "v" .. CONFIG.Version .. " · " .. hint, P.cyan)
 end
