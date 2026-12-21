@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v8.2 · Teil 5/7 · Charaktere, Ziele, Aimbot (jede Kamera)
+--  ASTRO HUB · v8.3 · Teil 5/7 · Charaktere, Ziele, Aimbot (jede Kamera)
 -- ============================================================================
 
 -- Spieler-Charakter finden ------------------------------------------------------
@@ -39,99 +39,12 @@ end
 
 -- Charakter-Suche (Cache + Workspace-Scan) und resolveCharacter stehen in Teil 7.
 
--- Körperteile für die ESP-Box: alle BaseParts, aber keine Accessoires oder Tools.
-local BOX_CORNERS = {
-	{ -1, -1, -1 }, { -1, -1, 1 }, { -1, 1, -1 }, { -1, 1, 1 },
-	{ 1, -1, -1 }, { 1, -1, 1 }, { 1, 1, -1 }, { 1, 1, 1 },
-}
-
-local function bodyParts(model)
-	local list = {}
-	local function visit(inst, depth)
-		for _, child in ipairs(inst:GetChildren()) do
-			if child:IsA("BasePart") then
-				list[#list + 1] = child
-			elseif depth < 3 and not (child:IsA("Accessory") or child:IsA("Accoutrement") or child:IsA("Tool")) then
-				visit(child, depth + 1)
-			end
-		end
-	end
-	visit(model, 0)
-	return list
-end
-
--- Hülle aller Körperteile im Raum des Roots: ein Kasten für den Körper und
--- einer für den Kopf (8 Ecken je Kasten). Wird beim Ziel-Refresh berechnet;
--- die ESP-Box projiziert pro Frame nur diese Ecken.
-local function charBox(root, parts, head)
-	local okR, rcf = pcall(function()
-		return root.CFrame
-	end)
-	local hasCF = okR and typeof(rcf) == "CFrame"
-	local rp = root.Position
-	local headGroup, bodyGroup = {}, {}
-	local groups = head and { headGroup, bodyGroup } or { bodyGroup }
-	local function add(group, x, y, z)
-		if group.mnX == nil then
-			group.mnX, group.mnY, group.mnZ = x, y, z
-			group.mxX, group.mxY, group.mxZ = x, y, z
-		else
-			if x < group.mnX then group.mnX = x end
-			if x > group.mxX then group.mxX = x end
-			if y < group.mnY then group.mnY = y end
-			if y > group.mxY then group.mxY = y end
-			if z < group.mnZ then group.mnZ = z end
-			if z > group.mxZ then group.mxZ = z end
-		end
-	end
-	for _, part in ipairs(parts) do
-		local okP, pos, size, cf = pcall(function()
-			return part.Position, part.Size, part.CFrame
-		end)
-		if okP and pos and size then
-			local group = (head ~= nil and part == head) and headGroup or bodyGroup
-			local hx, hy, hz = size.X * 0.5, size.Y * 0.5, size.Z * 0.5
-			local pHasCF = typeof(cf) == "CFrame"
-			for _, c in ipairs(BOX_CORNERS) do
-				local localPos = Vector3.new(c[1] * hx, c[2] * hy, c[3] * hz)
-				local wp
-				if pHasCF then
-					wp = cf * localPos
-				else
-					wp = pos + localPos
-				end
-				local rel = wp
-				if hasCF then
-					rel = rcf:PointToObjectSpace(wp)
-				else
-					rel = wp - rp
-				end
-				add(group, rel.X, rel.Y, rel.Z)
-			end
-		end
-	end
-	local corners = {}
-	for _, group in ipairs(groups) do
-		if group.mnX ~= nil then
-			for _, c in ipairs(BOX_CORNERS) do
-				corners[#corners + 1] = Vector3.new(
-					if c[1] < 0 then group.mnX else group.mxX,
-					if c[2] < 0 then group.mnY else group.mxY,
-					if c[3] < 0 then group.mnZ else group.mxZ
-				)
-			end
-		end
-	end
-	if #corners == 0 then
-		return nil
-	end
-	return { corners = corners }
-end
+-- Körperteil-Hülle für die ESP-Box: bodyParts/charBox stehen in Teil 7.
 
 -- Sichtlinie (Wand-Check) -------------------------------------------------------
 -- Strahl vom eigenen Kopf zum Zielpunkt. Nur echte, undurchsichtige, kollidierende
--- Waende blockieren. Spieler-/NPC-Modelle, Fahrzeuge (auch vom Ziel), Glas, Deko,
--- nicht kollidierende Teile, unsichtbare Teile und Kamerateile werden uebersprungen.
+-- Waende blockieren; Charaktere/NPCs, Fahrzeuge, Gelaende, Glas, Deko, unsichtbare
+-- und Kamerateile werden uebersprungen.
 
 local rayParams = RaycastParams.new()
 pcall(function()
@@ -140,6 +53,62 @@ end)
 pcall(function()
 	rayParams.IgnoreWater = true
 end)
+
+local VEHICLE_ATTRS = { "CarId", "Vehicle", "Voiture", "Vehicule", "Véhicule", "Driver", "Conducteur", "Pilote", "Plaque" }
+local VEHICLE_WORDS = { "voitur", "vehic", "car", "auto", "bateau", "moto", "avion", "heli" }
+
+local function workspaceRootOf(inst)
+	local cur = inst
+	for _ = 1, 10 do
+		local parent = cur.Parent
+		if parent == nil or parent == Workspace then
+			return cur
+		end
+		cur = parent
+	end
+	return cur
+end
+
+-- Fahrzeug ueber Sitz/Raeder/Modellkinder oder Attribute (CarId, Vehicle, ...)
+local function vehicleTreeOf(inst)
+	local cur = inst
+	for _ = 1, 8 do
+		if cur == nil or cur == Workspace then
+			break
+		end
+		for _, key in ipairs(VEHICLE_ATTRS) do
+			local okA, v = pcall(cur.GetAttribute, cur, key)
+			if okA and v ~= nil and v ~= false and v ~= "" then
+				return workspaceRootOf(cur)
+			end
+		end
+		local ok, kind = pcall(function()
+			if cur:IsA("VehicleSeat") or cur:IsA("VehicleWheel") or cur:IsA("Wheel") then
+				return "v"
+			end
+			if cur:IsA("Model") and (cur:FindFirstChildOfClass("VehicleSeat") or cur:FindFirstChildOfClass("VehicleWheel") or cur:FindFirstChildOfClass("Wheel")) then
+				return "v"
+			end
+			if cur:IsA("Seat") then
+				local model = cur.Parent
+				local lower = (model and model:IsA("Model") and string.lower(model.Name)) or ""
+				for _, word in ipairs(VEHICLE_WORDS) do
+					if string.find(lower, word, 1, true) then
+						return "s"
+					end
+				end
+			end
+			return nil
+		end)
+		if ok and kind == "v" then
+			return workspaceRootOf(cur)
+		elseif ok and kind == "s" then
+			return workspaceRootOf(cur.Parent)
+		end
+		cur = cur.Parent
+	end
+	return nil
+end
 
 local function bodyModelOf(inst)
 	local cur = inst
@@ -155,26 +124,29 @@ local function bodyModelOf(inst)
 	return nil
 end
 
--- "wall" = blockiert, "body" = Charakter/NPC, "skip" = Deko/Glas/Kamera
+-- "wall" = blockiert, "body" = Charakter/NPC, "vehicle" = Fahrzeug, "skip" = Gelaende/Glas/Kamera/Deko
 local function classifyHit(inst, cam)
 	local ok, kind = pcall(function()
+		if inst:IsA("Terrain") then
+			return "skip"
+		end
 		if not inst:IsA("BasePart") then
 			return "wall"
 		end
 		if cam and inst:IsDescendantOf(cam) then
 			return "skip"
 		end
-		if inst.CanCollide == false then
+		if inst.CanCollide == false or (tonumber(inst.Transparency) or 0) >= 0.5 then
 			return "skip"
 		end
-		if (tonumber(inst.Transparency) or 0) >= 0.5 then
-			return "skip"
-		end
-		if inst.Material == Enum.Material.Glass then
+		if inst.Material == Enum.Material.Glass or inst.Material == Enum.Material.ForceField then
 			return "skip"
 		end
 		if bodyModelOf(inst) then
 			return "body"
+		end
+		if vehicleTreeOf(inst) then
+			return "vehicle"
 		end
 		return "wall"
 	end)
@@ -233,7 +205,15 @@ function Astro.hasLineOfSight(hintPos, targetPos, targetChar)
 	end
 	addTree(lp.Character)
 	addTree(targetChar)
-	for _ = 1, 10 do
+	addTree(cam)
+	pcall(function()
+		local mine = lp.Character
+		local hum = mine and mine:FindFirstChildOfClass("Humanoid")
+		if hum and hum.SeatPart then
+			addTree(workspaceRootOf(hum.SeatPart))
+		end
+	end)
+	for _ = 1, 16 do
 		rayParams.FilterDescendantsInstances = ignore
 		local ok, hit = pcall(Workspace.Raycast, Workspace, origin, dir * dist, rayParams)
 		if not ok then
@@ -250,6 +230,8 @@ function Astro.hasLineOfSight(hintPos, targetPos, targetChar)
 		local skip = inst
 		if kind == "body" then
 			skip = bodyModelOf(inst) or inst
+		elseif kind == "vehicle" then
+			skip = vehicleTreeOf(inst) or inst
 		end
 		local already = false
 		for _, v in ipairs(ignore) do
@@ -353,8 +335,8 @@ local function refreshTargets()
 				if char:FindFirstChildOfClass("ForceField") then
 					force += 1
 				end
-				local parts = bodyParts(char)
-				list[#list + 1] = { model = char, player = player, hum = hum, root = root, head = head, box = charBox(root, parts, head) }
+				local parts = Astro.bodyParts(char)
+				list[#list + 1] = { model = char, player = player, hum = hum, root = root, head = head, box = Astro.charBox(root, parts, head) }
 			elseif why == "tot" then
 				dead += 1
 				if #missDead < 4 then
@@ -414,12 +396,24 @@ end
 
 -- Fadenkreuz ----------------------------------------------------------------
 
--- FOV-Radius in Pixeln (Basis: 720p). Wird auch vom Fadenkreuz-Kreis genutzt.
+-- FOV-Radius in Pixeln: 600 = halbe Bildschirm-Diagonale (ganzer Bildschirm)
 function Astro.fovPixels(viewport)
 	local size = viewport or camera.vp
-	local h = tonumber(size and size.Y) or 720
-	local fov = tonumber(State.aimFov) or 360
-	return fov * (h / 720)
+	local w, h = tonumber(size and size.X) or 1280, tonumber(size and size.Y) or 720
+	return math.sqrt(w * w + h * h) * 0.5 * (math.clamp(tonumber(State.aimFov) or 600, 30, 600) / 600)
+end
+
+-- Bildschirm-Zuordnung: Viewport-Pixel -> GUI-Raum (korrigiert GUI-Inset/Versatz)
+local espAnchor = create("Frame", { Name = "Anchor", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0 }, Astro.espGui)
+function Astro.espMap(viewport)
+	local ok, ap, as = pcall(function()
+		return espAnchor.AbsolutePosition, espAnchor.AbsoluteSize
+	end)
+	local w, h = tonumber(viewport and viewport.X) or 0, tonumber(viewport and viewport.Y) or 0
+	if ok and typeof(ap) == "Vector2" and typeof(as) == "Vector2" and as.X > 0 and as.Y > 0 and w > 0 and h > 0 and (ap.X ~= 0 or ap.Y ~= 0 or as.X ~= w or as.Y ~= h) then
+		return ap.X, ap.Y, as.X / w, as.Y / h
+	end
+	return 0, 0, 1, 1
 end
 
 local fovRing = create("Frame", { Name = "FovRing", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(0, 0), BackgroundTransparency = 1, Visible = false, ZIndex = 7 }, Astro.espGui)
@@ -628,14 +622,15 @@ local function stepAimbot(dt)
 	if not okVP or type(viewport) ~= "Vector2" then
 		viewport = camState.vp
 	end
-	local cx, cy = math.floor(viewport.X * 0.5), math.floor(viewport.Y * 0.5)
+	local ox, oy, mx, my = Astro.espMap(viewport)
+	local cx, cy = math.floor(viewport.X * 0.5 * mx + ox + 0.5), math.floor(viewport.Y * 0.5 * my + oy + 0.5)
 
 	paintAimUi()
 	local showCircle = State.aimOn and State.aimCircle
 	fovRing.Visible = showCircle and true or false
 	if showCircle then
 		fovRing.Position = UDim2.fromOffset(cx, cy)
-		local r = math.max(8, math.floor(Astro.fovPixels(viewport) + 0.5))
+		local r = math.max(8, math.floor(Astro.fovPixels(viewport) * math.min(mx, my) + 0.5))
 		if r ~= fovDrawn then
 			fovDrawn = r
 			fovRing.Size = UDim2.fromOffset(r * 2, r * 2)
