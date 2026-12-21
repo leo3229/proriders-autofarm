@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v8.1 · Teil 5/7 · Charaktere, Ziele, Aimbot (jede Kamera)
+--  ASTRO HUB · v8.2 · Teil 5/7 · Charaktere, Ziele, Aimbot (jede Kamera)
 -- ============================================================================
 
 -- Spieler-Charakter finden ------------------------------------------------------
@@ -39,10 +39,99 @@ end
 
 -- Charakter-Suche (Cache + Workspace-Scan) und resolveCharacter stehen in Teil 7.
 
+-- Körperteile für die ESP-Box: alle BaseParts, aber keine Accessoires oder Tools.
+local BOX_CORNERS = {
+	{ -1, -1, -1 }, { -1, -1, 1 }, { -1, 1, -1 }, { -1, 1, 1 },
+	{ 1, -1, -1 }, { 1, -1, 1 }, { 1, 1, -1 }, { 1, 1, 1 },
+}
+
+local function bodyParts(model)
+	local list = {}
+	local function visit(inst, depth)
+		for _, child in ipairs(inst:GetChildren()) do
+			if child:IsA("BasePart") then
+				list[#list + 1] = child
+			elseif depth < 3 and not (child:IsA("Accessory") or child:IsA("Accoutrement") or child:IsA("Tool")) then
+				visit(child, depth + 1)
+			end
+		end
+	end
+	visit(model, 0)
+	return list
+end
+
+-- Hülle aller Körperteile im Raum des Roots: ein Kasten für den Körper und
+-- einer für den Kopf (8 Ecken je Kasten). Wird beim Ziel-Refresh berechnet;
+-- die ESP-Box projiziert pro Frame nur diese Ecken.
+local function charBox(root, parts, head)
+	local okR, rcf = pcall(function()
+		return root.CFrame
+	end)
+	local hasCF = okR and typeof(rcf) == "CFrame"
+	local rp = root.Position
+	local headGroup, bodyGroup = {}, {}
+	local groups = head and { headGroup, bodyGroup } or { bodyGroup }
+	local function add(group, x, y, z)
+		if group.mnX == nil then
+			group.mnX, group.mnY, group.mnZ = x, y, z
+			group.mxX, group.mxY, group.mxZ = x, y, z
+		else
+			if x < group.mnX then group.mnX = x end
+			if x > group.mxX then group.mxX = x end
+			if y < group.mnY then group.mnY = y end
+			if y > group.mxY then group.mxY = y end
+			if z < group.mnZ then group.mnZ = z end
+			if z > group.mxZ then group.mxZ = z end
+		end
+	end
+	for _, part in ipairs(parts) do
+		local okP, pos, size, cf = pcall(function()
+			return part.Position, part.Size, part.CFrame
+		end)
+		if okP and pos and size then
+			local group = (head ~= nil and part == head) and headGroup or bodyGroup
+			local hx, hy, hz = size.X * 0.5, size.Y * 0.5, size.Z * 0.5
+			local pHasCF = typeof(cf) == "CFrame"
+			for _, c in ipairs(BOX_CORNERS) do
+				local localPos = Vector3.new(c[1] * hx, c[2] * hy, c[3] * hz)
+				local wp
+				if pHasCF then
+					wp = cf * localPos
+				else
+					wp = pos + localPos
+				end
+				local rel = wp
+				if hasCF then
+					rel = rcf:PointToObjectSpace(wp)
+				else
+					rel = wp - rp
+				end
+				add(group, rel.X, rel.Y, rel.Z)
+			end
+		end
+	end
+	local corners = {}
+	for _, group in ipairs(groups) do
+		if group.mnX ~= nil then
+			for _, c in ipairs(BOX_CORNERS) do
+				corners[#corners + 1] = Vector3.new(
+					if c[1] < 0 then group.mnX else group.mxX,
+					if c[2] < 0 then group.mnY else group.mxY,
+					if c[3] < 0 then group.mnZ else group.mxZ
+				)
+			end
+		end
+	end
+	if #corners == 0 then
+		return nil
+	end
+	return { corners = corners }
+end
+
 -- Sichtlinie (Wand-Check) -------------------------------------------------------
--- Strahl vom eigenen Kopf zum Zielpunkt. Nur echte, undurchsichtige Waende
--- blockieren. Spieler-/NPC-Modelle, Glas, Deko, unsichtbare Teile und
--- Kamerateile werden uebersprungen.
+-- Strahl vom eigenen Kopf zum Zielpunkt. Nur echte, undurchsichtige, kollidierende
+-- Waende blockieren. Spieler-/NPC-Modelle, Fahrzeuge (auch vom Ziel), Glas, Deko,
+-- nicht kollidierende Teile, unsichtbare Teile und Kamerateile werden uebersprungen.
 
 local rayParams = RaycastParams.new()
 pcall(function()
@@ -75,7 +164,13 @@ local function classifyHit(inst, cam)
 		if cam and inst:IsDescendantOf(cam) then
 			return "skip"
 		end
-		if (tonumber(inst.Transparency) or 0) >= 0.85 then
+		if inst.CanCollide == false then
+			return "skip"
+		end
+		if (tonumber(inst.Transparency) or 0) >= 0.5 then
+			return "skip"
+		end
+		if inst.Material == Enum.Material.Glass then
 			return "skip"
 		end
 		if bodyModelOf(inst) then
@@ -122,9 +217,12 @@ function Astro.hasLineOfSight(hintPos, targetPos, targetChar)
 	local dir = delta / dist
 	local cam = Workspace.CurrentCamera
 	local ignore = {}
-	if lp.Character then
-		table.insert(ignore, lp.Character)
-		local outer = lp.Character.Parent -- z. B. Fahrzeug: blockiert nicht die Sicht
+	local function addTree(char)
+		if not char then
+			return
+		end
+		table.insert(ignore, char)
+		local outer = char.Parent -- z. B. Fahrzeug: blockiert nicht die Sicht
 		for _ = 1, 3 do
 			if outer == nil or outer == Workspace then
 				break
@@ -133,10 +231,9 @@ function Astro.hasLineOfSight(hintPos, targetPos, targetChar)
 			outer = outer.Parent
 		end
 	end
-	if targetChar then
-		table.insert(ignore, targetChar)
-	end
-	for _ = 1, 8 do
+	addTree(lp.Character)
+	addTree(targetChar)
+	for _ = 1, 10 do
 		rayParams.FilterDescendantsInstances = ignore
 		local ok, hit = pcall(Workspace.Raycast, Workspace, origin, dir * dist, rayParams)
 		if not ok then
@@ -256,7 +353,8 @@ local function refreshTargets()
 				if char:FindFirstChildOfClass("ForceField") then
 					force += 1
 				end
-				list[#list + 1] = { model = char, player = player, hum = hum, root = root, head = head }
+				local parts = bodyParts(char)
+				list[#list + 1] = { model = char, player = player, hum = hum, root = root, head = head, box = charBox(root, parts, head) }
 			elseif why == "tot" then
 				dead += 1
 				if #missDead < 4 then
@@ -316,6 +414,14 @@ end
 
 -- Fadenkreuz ----------------------------------------------------------------
 
+-- FOV-Radius in Pixeln (Basis: 720p). Wird auch vom Fadenkreuz-Kreis genutzt.
+function Astro.fovPixels(viewport)
+	local size = viewport or camera.vp
+	local h = tonumber(size and size.Y) or 720
+	local fov = tonumber(State.aimFov) or 360
+	return fov * (h / 720)
+end
+
 local fovRing = create("Frame", { Name = "FovRing", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(0, 0), BackgroundTransparency = 1, Visible = false, ZIndex = 7 }, Astro.espGui)
 corner(fovRing, 999)
 local fovRingStroke = stroke(fovRing, Astro.PALETTE.cyan, 1.5, 0.5)
@@ -332,7 +438,6 @@ local function paintAimUi()
 	crossStroke.Color = pal.bg0
 end
 
--- Wand-Check aus Teil 1
 local hasLineOfSight = Astro.hasLineOfSight
 
 local function aimPointFor(char, root, head, partName)
@@ -352,7 +457,7 @@ local function aimPointFor(char, root, head, partName)
 end
 
 local aimState = { model = nil, name = nil, point = nil, px = nil, look = nil }
-local aimScan = { field = 0, wall = 0, hold = true }
+local aimScan = { field = 0, wall = 0, hold = true, seen = 0 }
 
 local function clearAimState()
 	aimState.model, aimState.name, aimState.point, aimState.px, aimState.look = nil, nil, nil, nil, nil
@@ -397,13 +502,14 @@ end
 
 local function findAimTarget(cam, viewport, dt)
 	local centerX, centerY = viewport.X * 0.5, viewport.Y * 0.5
-	local fovPx = State.aimFov * (viewport.Y / 720)
+	local fovPx = Astro.fovPixels(viewport)
 	local camPos = cam.CFrame.Position
 	local lead = tonumber(State.aimPredict) or 0
 	local sticky = State.aimSticky and true or false
 	local bestTarget, bestPoint, bestPx, bestScore = nil, nil, nil, math.huge
 	local inField, blocked = 0, 0
-	for _, target in ipairs(getTargets()) do
+	local list = getTargets()
+	for _, target in ipairs(list) do
 		local okT, errT = pcall(function()
 			if State.aimTeam and isTeammate(target.player) then
 				return
@@ -430,21 +536,21 @@ local function findAimTarget(cam, viewport, dt)
 			local isCurrent = (target.model == aimState.model)
 			local limit = fovPx
 			if isCurrent and sticky then
-				limit = fovPx * 1.3
+				limit = fovPx * 1.15
 			end
 			if px > limit then
 				return
 			end
 			inField += 1
-			local score = px + dist * 0.012
-			if isCurrent and sticky then
-				score = score * 0.55
-			end
-			if score >= bestScore then
-				return
-			end
 			if State.aimWall and not hasLineOfSight(camPos, basePoint, char) then
 				blocked += 1
+				return
+			end
+			local score = px + dist * 0.012
+			if isCurrent and sticky then
+				score = score * 0.72
+			end
+			if score >= bestScore then
 				return
 			end
 			bestScore, bestTarget, bestPoint, bestPx = score, target, point, px
@@ -453,7 +559,7 @@ local function findAimTarget(cam, viewport, dt)
 			noteError("Ziel", errT)
 		end
 	end
-	aimScan.field, aimScan.wall = inField, blocked
+	aimScan.seen, aimScan.field, aimScan.wall = #list, inField, blocked
 	return bestTarget, bestPoint, bestPx
 end
 
@@ -529,7 +635,7 @@ local function stepAimbot(dt)
 	fovRing.Visible = showCircle and true or false
 	if showCircle then
 		fovRing.Position = UDim2.fromOffset(cx, cy)
-		local r = math.floor(State.aimFov * (viewport.Y / 720) + 0.5)
+		local r = math.max(8, math.floor(Astro.fovPixels(viewport) + 0.5))
 		if r ~= fovDrawn then
 			fovDrawn = r
 			fovRing.Size = UDim2.fromOffset(r * 2, r * 2)
@@ -622,75 +728,3 @@ Astro.api = {
 	aimPointFor = aimPointFor,
 	cameraProject = Astro.cameraProject,
 }
-
--- Kachel-Reihe (Dashboard) – hier registriert, haelt Teil 2 klein --------------
-
-local function makeTiles(parent, cfg)
-	local items = cfg.Items or {}
-	local n = math.max(1, #items)
-	local row = create("Frame", {
-		Name = "Tiles",
-		Size = UDim2.new(1, 0, 0, 72),
-		BackgroundTransparency = 1,
-	}, parent)
-	create("UIListLayout", {
-		FillDirection = Enum.FillDirection.Horizontal,
-		SortOrder = Enum.SortOrder.LayoutOrder,
-		Padding = UDim.new(0, 7),
-	}, row)
-	local vals = {}
-	for i, item in ipairs(items) do
-		local card = create("Frame", {
-			Name = "Tile_" .. tostring(item.Title),
-			Size = UDim2.new(1 / n, -7 * (n - 1) / n, 1, 0),
-			BackgroundColor3 = P.row,
-			BorderSizePixel = 0,
-			LayoutOrder = i,
-		}, row)
-		corner(card, "row")
-		local cardStroke = stroke(card, P.rowLine, 1, 0.6)
-		local accentRole = item.Role or "cyan"
-		local dot = create("Frame", {
-			Size = UDim2.fromOffset(6, 6),
-			Position = UDim2.fromOffset(12, 14),
-			BackgroundColor3 = P[accentRole] or P.cyan,
-			BorderSizePixel = 0,
-		}, card)
-		corner(dot, 999)
-		local cap = label(card, {
-			Position = UDim2.fromOffset(23, 10),
-			Size = UDim2.new(1, -30, 0, 13),
-			Text = string.upper(tostring(item.Title or "")),
-			TextSize = 9,
-			TextColor3 = P.dim,
-			Font = Enum.Font.Code,
-		})
-		vals[i] = label(card, {
-			Position = UDim2.fromOffset(12, 28),
-			Size = UDim2.new(1, -24, 0, 32),
-			Text = tostring(item.Value or "–"),
-			TextSize = 23,
-			Font = Enum.Font.GothamBold,
-			TextColor3 = P.text,
-		})
-		themeBind(function()
-			local pal = Astro.PALETTE
-			card.BackgroundColor3 = pal.row
-			cardStroke.Color = pal.rowLine
-			dot.BackgroundColor3 = pal[accentRole] or pal.cyan
-			cap.TextColor3 = pal.dim
-			vals[i].TextColor3 = pal.text
-		end)
-	end
-	local element = { row = row }
-	function element:SetValue(index, text)
-		local val = vals[index]
-		text = tostring(text)
-		if val and val.Text ~= text then
-			val.Text = text
-		end
-	end
-	return element
-end
-
-ui.atoms.tiles = makeTiles
