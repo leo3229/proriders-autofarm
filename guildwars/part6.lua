@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v8.1 · Teil 6/7 · ESP (8-Punkt-Box) und Frame-Loop
+--  ASTRO HUB · v8.2 · Teil 6/7 · ESP (Körperteil-Box) und Frame-Loop
 -- ============================================================================
 
 local espGui = Astro.espGui
@@ -65,7 +65,7 @@ local function newEspObjects()
 	objects.headStroke = stroke(objects.headDot, Color3.fromRGB(0, 0, 0), 1, 0.35)
 	objects.name = label(espGui, {
 		Name = "Name",
-		Size = UDim2.fromOffset(260, 15),
+		Size = UDim2.fromOffset(220, 15),
 		TextSize = 12,
 		Font = Enum.Font.GothamBold,
 		TextColor3 = pal.enemy,
@@ -77,7 +77,7 @@ local function newEspObjects()
 	})
 	objects.dist = label(espGui, {
 		Name = "Dist",
-		Size = UDim2.fromOffset(260, 13),
+		Size = UDim2.fromOffset(220, 13),
 		TextSize = 10,
 		Font = Enum.Font.Code,
 		TextColor3 = pal.enemy,
@@ -150,72 +150,80 @@ local function syncHighlight(objects, model, color)
 	objects.highlight.OutlineColor = color
 end
 
--- 8-Punkt-Box: Hülle des Spielers auf den Bildschirm projizieren ----------------
+-- Box: Hülle aus allen Körperteilen (ohne Accessoires/Tools) projizieren.
+-- Der Aufbau liegt im Root-Raum und dreht sich mit dem Spieler mit; pro Frame
+-- werden nur die Ecken von Körper- und Kopf-Kasten projiziert. Waffen, Hüte
+-- und Rucksäcke verfälschen die Box nicht.
 
-local function projectCorner(x, y, z, acc)
-	local px, py, pz = Astro.cameraProject(Vector3.new(x, y, z))
-	if type(pz) == "number" and pz > 0.05 and type(px) == "number" and type(py) == "number" then
-		acc.front = true
-		if px < acc.minX then
-			acc.minX = px
-		end
-		if px > acc.maxX then
-			acc.maxX = px
-		end
-		if py < acc.minY then
-			acc.minY = py
-		end
-		if py > acc.maxY then
-			acc.maxY = py
-		end
-	else
-		acc.back = true
-	end
-end
-
-local function computeScreenBox(model, root, head, viewport)
+local function computeScreenBox(target, viewport)
+	local root, head = target.root, target.head
 	local acc = { front = false, back = false, minX = math.huge, maxX = -math.huge, minY = math.huge, maxY = -math.huge }
-	local ok, bbCF, bbSize = pcall(function()
-		return model:GetBoundingBox()
-	end)
-	local center, half
-	if ok and bbCF and bbSize then
-		center = bbCF.Position
-		half = bbSize * 0.5
-	else
-		local top = root.Position.Y + 2.7
-		if head then
-			top = head.Position.Y + 0.7
+	local function addPoint(wp)
+		local px, py, pz = Astro.cameraProject(wp)
+		if type(pz) == "number" and pz > 0.05 and type(px) == "number" and type(py) == "number" then
+			acc.front = true
+			if px < acc.minX then
+				acc.minX = px
+			end
+			if px > acc.maxX then
+				acc.maxX = px
+			end
+			if py < acc.minY then
+				acc.minY = py
+			end
+			if py > acc.maxY then
+				acc.maxY = py
+			end
+		else
+			acc.back = true
 		end
-		local bottom = root.Position.Y - 2.9
-		center = Vector3.new(root.Position.X, (top + bottom) * 0.5, root.Position.Z)
-		half = Vector3.new(2.1, (top - bottom) * 0.5, 2.1)
 	end
-	for _, sx in ipairs({ -1, 1 }) do
-		for _, sy in ipairs({ -1, 1 }) do
-			for _, sz in ipairs({ -1, 1 }) do
-				projectCorner(center.X + sx * half.X, center.Y + sy * half.Y, center.Z + sz * half.Z, acc)
+	local boxInfo = target.box
+	if boxInfo then
+		local okR, rcf = pcall(function()
+			return root.CFrame
+		end)
+		local hasCF = okR and typeof(rcf) == "CFrame"
+		local rp = root.Position
+		for _, off in ipairs(boxInfo.corners) do
+			if hasCF then
+				addPoint(rcf * off)
+			else
+				addPoint(rp + off)
 			end
 		end
 	end
-	if not acc.front then
-		return nil
-	end
-	if acc.back then
-		local top = root.Position.Y + 2.7
+	if not acc.front or acc.back then
+		-- Ersatz: senkrechte Box um Root und Kopf (z. B. wenn ein Teil hinter der Kamera liegt)
+		acc = { front = false, back = false, minX = math.huge, maxX = -math.huge, minY = math.huge, maxY = -math.huge }
+		local rp = root.Position
+		local top = rp.Y + 2.9
 		if head then
 			top = head.Position.Y + 0.7
 		end
-		local tx, ty, tz = Astro.cameraProject(Vector3.new(root.Position.X, top, root.Position.Z))
-		local bx, by, bz = Astro.cameraProject(root.Position)
-		if not (tz and tz > 0.05 and bz and bz > 0.05) then
-			return nil
+		local bottom = rp.Y - 2.9
+		local cam = Astro.camera.cam or Workspace.CurrentCamera
+		local right = Vector3.new(1, 0, 0)
+		if cam then
+			local okR, rv = pcall(function()
+				return cam.CFrame.RightVector
+			end)
+			if okR and rv then
+				local flat = Vector3.new(rv.X, 0, rv.Z)
+				if flat.Magnitude > 0.001 then
+					right = flat.Unit
+				end
+			end
 		end
-		local h = math.abs(by - ty)
-		local halfW = math.max(6, h * 0.3)
-		local midX = (tx + bx) * 0.5
-		acc.minX, acc.maxX = midX - halfW, midX + halfW
-		acc.minY, acc.maxY = math.min(ty, by), math.max(ty, by)
+		local half = 1.35
+		for _, sx in ipairs({ -1, 1 }) do
+			for _, y in ipairs({ top, bottom }) do
+				addPoint(Vector3.new(rp.X + right.X * sx * half, y, rp.Z + right.Z * sx * half))
+			end
+		end
+	end
+	if not acc.front or acc.back then
+		return nil
 	end
 	if acc.maxX < 0 or acc.minX > viewport.X or acc.maxY < 0 or acc.minY > viewport.Y then
 		return nil
@@ -266,7 +274,7 @@ local function updateTargetEsp(target, cam, viewport, seen, lockedModel)
 		local camPos = cam.CFrame.Position
 		local dist = (rootPos - camPos).Magnitude
 		if dist <= State.espDist then
-			box = computeScreenBox(model, root, head, viewport)
+			box = computeScreenBox(target, viewport)
 			if box then
 				box.dist = dist
 			end
@@ -358,11 +366,12 @@ local function updateTargetEsp(target, cam, viewport, seen, lockedModel)
 	if labelTop < 0 then
 		labelTop = box.bottom + 4
 	end
-	put("npos", objects.name, "Position", UDim2.fromOffset(math.floor(box.midX - 130 + 0.5), labelTop))
+	local labelX = math.clamp(math.floor(box.midX - 110 + 0.5), 2, math.max(2, math.floor(viewport.X) - 222))
+	put("npos", objects.name, "Position", UDim2.fromOffset(labelX, labelTop))
 	put("ntext", objects.name, "Text", displayNameOf(target.player))
 	put("ncol", objects.name, "TextColor3", color)
 	put("nvis", objects.name, "Visible", State.espName and true or false)
-	put("dpos", objects.dist, "Position", UDim2.fromOffset(math.floor(box.midX - 130 + 0.5), labelTop + 14))
+	put("dpos", objects.dist, "Position", UDim2.fromOffset(labelX, labelTop + 14))
 	put("dtext", objects.dist, "Text", string.format("%dm", math.floor(box.dist * 0.28 + 0.5)))
 	put("dcol", objects.dist, "TextColor3", color)
 	put("dvis", objects.dist, "Visible", State.espName and true or false)
