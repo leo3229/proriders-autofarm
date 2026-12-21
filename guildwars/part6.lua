@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v8.2 · Teil 6/7 · ESP (Körperteil-Box) und Frame-Loop
+--  ASTRO HUB · v8.3 · Teil 6/7 · ESP (Körperteil-Box) und Frame-Loop
 -- ============================================================================
 
 local espGui = Astro.espGui
@@ -314,16 +314,25 @@ local function updateTargetEsp(target, cam, viewport, seen, lockedModel)
 
 	local locked = lockedModel ~= nil and lockedModel == model
 	local showBox = State.espBox and true or false
-	local limit = math.max(3, math.floor(math.min(box.w * 0.5, box.h * 0.4)))
-	local cornerLen = math.clamp(math.floor(math.min(box.w, box.h) * 0.28 + 0.5), 4, 12)
+	local ox, oy, mx, my = Astro.espMap(viewport)
+	local function gx(px)
+		return math.floor(px * mx + ox + 0.5)
+	end
+	local function gy(py)
+		return math.floor(py * my + oy + 0.5)
+	end
+	local bx, by = gx(box.x), gy(box.y)
+	local bw, bh = math.max(1, math.floor(box.w * mx + 0.5)), math.max(1, math.floor(box.h * my + 0.5))
+	local limit = math.max(3, math.floor(math.min(bw * 0.5, bh * 0.4)))
+	local cornerLen = math.clamp(math.floor(math.min(bw, bh) * 0.28 + 0.5), 4, 12)
 	if locked then
 		cornerLen = math.min(cornerLen + 4, limit + 2)
 	end
 	cornerLen = math.max(2, math.min(cornerLen, limit))
 	local cornerThick = locked and 3 or 2
 
-	put("bpos", objects.box, "Position", UDim2.fromOffset(box.x, box.y))
-	put("bsize", objects.box, "Size", UDim2.fromOffset(box.w, box.h))
+	put("bpos", objects.box, "Position", UDim2.fromOffset(bx, by))
+	put("bsize", objects.box, "Size", UDim2.fromOffset(bw, bh))
 	put("bvis", objects.box, "Visible", showBox)
 	put("bcol", objects.boxStroke, "Color", color)
 	put("ben", objects.boxStroke, "Enabled", showBox)
@@ -340,8 +349,8 @@ local function updateTargetEsp(target, cam, viewport, seen, lockedModel)
 		put(key .. "v", bar.el, "Visible", showBox)
 	end
 
-	put("fpos", objects.fill, "Position", UDim2.fromOffset(box.x, box.y))
-	put("fsize", objects.fill, "Size", UDim2.fromOffset(box.w, box.h))
+	put("fpos", objects.fill, "Position", UDim2.fromOffset(bx, by))
+	put("fsize", objects.fill, "Size", UDim2.fromOffset(bw, bh))
 	put("fcol", objects.fill, "BackgroundColor3", color)
 	put("ftrans", objects.fill, "BackgroundTransparency", locked and 0.86 or 0.93)
 	put("fvis", objects.fill, "Visible", showBox and (State.espFill and true or false))
@@ -352,8 +361,8 @@ local function updateTargetEsp(target, cam, viewport, seen, lockedModel)
 		maxHealth = 1
 	end
 	local pct = math.clamp(health / maxHealth, 0, 1)
-	put("hpos", objects.healthBg, "Position", UDim2.fromOffset(box.x - 8, box.y))
-	put("hsize", objects.healthBg, "Size", UDim2.fromOffset(4, box.h))
+	put("hpos", objects.healthBg, "Position", UDim2.fromOffset(bx - 8, by))
+	put("hsize", objects.healthBg, "Size", UDim2.fromOffset(4, bh))
 	put("hvis", objects.healthBg, "Visible", State.espHealth and true or false)
 	put("hfill", objects.healthFill, "Size", UDim2.new(1, 0, pct, 0))
 	local bucket = math.floor(pct * 20 + 0.5)
@@ -362,11 +371,11 @@ local function updateTargetEsp(target, cam, viewport, seen, lockedModel)
 		objects.healthFill.BackgroundColor3 = pal.espBad:Lerp(pal.espGood, pct)
 	end
 
-	local labelTop = box.y - 32
+	local labelTop = by - 32
 	if labelTop < 0 then
-		labelTop = box.bottom + 4
+		labelTop = by + bh + 4
 	end
-	local labelX = math.clamp(math.floor(box.midX - 110 + 0.5), 2, math.max(2, math.floor(viewport.X) - 222))
+	local labelX = math.clamp(gx(box.midX) - 110, 2, math.max(2, math.floor(viewport.X * mx) - 222))
 	put("npos", objects.name, "Position", UDim2.fromOffset(labelX, labelTop))
 	put("ntext", objects.name, "Text", displayNameOf(target.player))
 	put("ncol", objects.name, "TextColor3", color)
@@ -379,7 +388,7 @@ local function updateTargetEsp(target, cam, viewport, seen, lockedModel)
 	if head and State.espHead then
 		local hx, hy, hz = Astro.cameraProject(head.Position)
 		if hz and hz > 0.05 then
-			put("hdpos", objects.headDot, "Position", UDim2.fromOffset(math.floor(hx + 0.5), math.floor(hy + 0.5)))
+			put("hdpos", objects.headDot, "Position", UDim2.fromOffset(gx(hx), gy(hy)))
 			put("hdcol", objects.headDot, "BackgroundColor3", color)
 			put("hdvis", objects.headDot, "Visible", true)
 		else
@@ -390,12 +399,12 @@ local function updateTargetEsp(target, cam, viewport, seen, lockedModel)
 	end
 
 	if State.espTracer then
-		local ax, ay = viewport.X * 0.5, viewport.Y
-		local bx, by = box.midX, box.bottom
-		local dx, dy = bx - ax, by - ay
+		local ax, ay = gx(viewport.X * 0.5), gy(viewport.Y)
+		local tx, ty = gx(box.midX), gy(box.bottom)
+		local dx, dy = tx - ax, ty - ay
 		local length = math.sqrt(dx * dx + dy * dy)
 		if length > 1 then
-			put("tpos", objects.tracer, "Position", UDim2.fromOffset(math.floor((ax + bx) * 0.5 + 0.5), math.floor((ay + by) * 0.5 + 0.5)))
+			put("tpos", objects.tracer, "Position", UDim2.fromOffset(math.floor((ax + tx) * 0.5 + 0.5), math.floor((ay + ty) * 0.5 + 0.5)))
 			put("tsize", objects.tracer, "Size", UDim2.fromOffset(math.floor(length + 0.5), 1.5))
 			put("trot", objects.tracer, "Rotation", math.deg(math.atan2(dy, dx)))
 			put("tcol", objects.tracer, "BackgroundColor3", color)
