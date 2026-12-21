@@ -4,6 +4,97 @@
 
 local espGui = Astro.espGui
 
+-- Bildschirm-Zuordnung (Notch): ViewportSize/WVP = sichere Flaeche (z. B. 766x384),
+-- Kamera rendert im Vollbild (z. B. 841x384). Sonde mit DeviceSafeInsets liefert
+-- den Versatz; WVP -> GUI-lokal ist eine Verschiebung.
+
+local espAnchor = create("Frame", { Name = "Anchor", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0 }, espGui)
+Astro.espAnchor = espAnchor
+
+local safeProbeFrame = nil
+do
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "AstroEspSafe"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = 0
+	local okSI = pcall(function()
+		gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	end)
+	if okSI then
+		local okP = pcall(function()
+			gui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
+		end)
+		if not okP then
+			okP = pcall(function()
+				gui.Parent = lp:WaitForChild("PlayerGui")
+			end)
+		end
+		if okP then
+			safeProbeFrame = create("Frame", { Name = "Probe", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0 }, gui)
+		end
+	end
+	if not safeProbeFrame then
+		pcall(function()
+			gui:Destroy()
+		end)
+	end
+end
+Astro.espSafeProbe = safeProbeFrame
+
+local function sizeXY(v)
+	local w = tonumber(v and v.X) or 0
+	local h = tonumber(v and v.Y) or 0
+	if w <= 0 or h <= 0 then
+		local s = camera.vp
+		w, h = tonumber(s and s.X) or 1280, tonumber(s and s.Y) or 720
+	end
+	return w, h
+end
+
+-- Volle Bildschirmgroesse in GUI-Einheiten (Anker der ESP-Ebene; sonst Viewport)
+function Astro.screenSize(viewport)
+	local w, h = sizeXY(viewport)
+	local ok, as = pcall(function()
+		return espAnchor.AbsoluteSize
+	end)
+	if ok and typeof(as) == "Vector2" and as.X > 0 and as.Y > 0 then
+		return as.X, as.Y
+	end
+	return w, h
+end
+
+-- WVP -> GUI-lokal: lokal = ox + wvp * m. Ohne Notch/Versatz: 0, 0, 1, 1.
+function Astro.espMap(viewport)
+	local w, h = sizeXY(viewport)
+	local okP, pap, pas = pcall(function()
+		return safeProbeFrame and safeProbeFrame.AbsolutePosition, safeProbeFrame and safeProbeFrame.AbsoluteSize
+	end)
+	local okF, fap, fas = pcall(function()
+		return espAnchor.AbsolutePosition, espAnchor.AbsoluteSize
+	end)
+	if okP and okF and typeof(pap) == "Vector2" and typeof(pas) == "Vector2" and typeof(fap) == "Vector2" and typeof(fas) == "Vector2" and pas.X > 0 and pas.Y > 0 and fas.X > 0 and fas.Y > 0 then
+		return pap.X - fap.X, pap.Y - fap.Y, pas.X / w, pas.Y / h
+	end
+	return 0, 0, 1, 1
+end
+
+-- Kameramitte (Blickrichtung) in WVP-Koordinaten: Mitte des vollen Bildes
+function Astro.aimCenter(viewport)
+	local w, h = sizeXY(viewport)
+	local ox, oy, mx, my = Astro.espMap(viewport)
+	local fullW, fullH = Astro.screenSize(viewport)
+	local cx = (mx > 0) and ((fullW * 0.5 - ox) / mx) or (w * 0.5)
+	local cy = (my > 0) and ((fullH * 0.5 - oy) / my) or (h * 0.5)
+	return cx, cy
+end
+
+-- FOV-Radius in GUI-Pixeln: 600 = halbe Diagonale des vollen Bildes
+function Astro.fovPixels(viewport)
+	local w, h = Astro.screenSize(viewport)
+	return math.sqrt(w * w + h * h) * 0.5 * (math.clamp(tonumber(State.aimFov) or 600, 30, 600) / 600)
+end
+
 local espCache = {}
 local seenModels = {}
 local frameCount = 0
@@ -155,27 +246,55 @@ end
 -- werden nur die Ecken von Körper- und Kopf-Kasten projiziert. Waffen, Hüte
 -- und Rucksäcke verfälschen die Box nicht.
 
-local function computeScreenBox(target, viewport)
+local function computeScreenBox(target, cam, viewport)
 	local root, head = target.root, target.head
-	local acc = { front = false, back = false, minX = math.huge, maxX = -math.huge, minY = math.huge, maxY = -math.huge }
+	local ox, oy, mx, my = Astro.espMap(viewport)
+	local fullW, fullH = Astro.screenSize(viewport)
+	local centerX, centerY = Astro.aimCenter(viewport)
+	local camCF = cam.CFrame
+	local okR0, relRoot = pcall(function()
+		return camCF:PointToObjectSpace(root.Position)
+	end)
+	if okR0 and relRoot and -relRoot.Z <= 0.02 then
+		return nil -- Ziel liegt hinter der Kamera
+	end
+	local fov = tonumber(cam.FieldOfView) or 70
+	if fov < 1 or fov > 179 then
+		fov = 70
+	end
+	local focal = (fullH * 0.5) / math.tan(math.rad(fov * 0.5))
+	local pad = 1200
+	local acc = { minX = math.huge, maxX = -math.huge, minY = math.huge, maxY = -math.huge }
+	-- WVP-Projektion; Punkte hinter der Kamera an den Rand klemmen (nahe Ziele).
 	local function addPoint(wp)
-		local px, py, pz = Astro.cameraProject(wp)
-		if type(pz) == "number" and pz > 0.05 and type(px) == "number" and type(py) == "number" then
-			acc.front = true
-			if px < acc.minX then
-				acc.minX = px
-			end
-			if px > acc.maxX then
-				acc.maxX = px
-			end
-			if py < acc.minY then
-				acc.minY = py
-			end
-			if py > acc.maxY then
-				acc.maxY = py
-			end
-		else
-			acc.back = true
+		local rel = camCF:PointToObjectSpace(wp)
+		local depth = -rel.Z
+		if depth < 0.05 then
+			depth = 0.05
+		end
+		local px = centerX + (rel.X / depth) * focal
+		local py = centerY - (rel.Y / depth) * focal
+		if px < -pad then
+			px = -pad
+		elseif px > fullW + pad then
+			px = fullW + pad
+		end
+		if py < -pad then
+			py = -pad
+		elseif py > fullH + pad then
+			py = fullH + pad
+		end
+		if px < acc.minX then
+			acc.minX = px
+		end
+		if px > acc.maxX then
+			acc.maxX = px
+		end
+		if py < acc.minY then
+			acc.minY = py
+		end
+		if py > acc.maxY then
+			acc.maxY = py
 		end
 	end
 	local boxInfo = target.box
@@ -192,27 +311,22 @@ local function computeScreenBox(target, viewport)
 				addPoint(rp + off)
 			end
 		end
-	end
-	if not acc.front or acc.back then
-		-- Ersatz: senkrechte Box um Root und Kopf (z. B. wenn ein Teil hinter der Kamera liegt)
-		acc = { front = false, back = false, minX = math.huge, maxX = -math.huge, minY = math.huge, maxY = -math.huge }
+	else
+		-- Ersatz: senkrechte Box um Root und Kopf
 		local rp = root.Position
 		local top = rp.Y + 2.9
 		if head then
 			top = head.Position.Y + 0.7
 		end
 		local bottom = rp.Y - 2.9
-		local cam = Astro.camera.cam or Workspace.CurrentCamera
 		local right = Vector3.new(1, 0, 0)
-		if cam then
-			local okR, rv = pcall(function()
-				return cam.CFrame.RightVector
-			end)
-			if okR and rv then
-				local flat = Vector3.new(rv.X, 0, rv.Z)
-				if flat.Magnitude > 0.001 then
-					right = flat.Unit
-				end
+		local okR, rv = pcall(function()
+			return camCF.RightVector
+		end)
+		if okR and rv then
+			local flat = Vector3.new(rv.X, 0, rv.Z)
+			if flat.Magnitude > 0.001 then
+				right = flat.Unit
 			end
 		end
 		local half = 1.35
@@ -222,10 +336,14 @@ local function computeScreenBox(target, viewport)
 			end
 		end
 	end
-	if not acc.front or acc.back then
+	if acc.minX == math.huge then
 		return nil
 	end
-	if acc.maxX < 0 or acc.minX > viewport.X or acc.maxY < 0 or acc.minY > viewport.Y then
+	-- Off-Screen? Sichtbarer GUI-Bereich zurueckgerechnet in WVP-Koordinaten
+	if mx <= 0 or my <= 0 then
+		return nil
+	end
+	if acc.maxX < -ox / mx or acc.minX > (fullW - ox) / mx or acc.maxY < -oy / my or acc.minY > (fullH - oy) / my then
 		return nil
 	end
 	local midX = (acc.minX + acc.maxX) * 0.5
@@ -274,7 +392,7 @@ local function updateTargetEsp(target, cam, viewport, seen, lockedModel)
 		local camPos = cam.CFrame.Position
 		local dist = (rootPos - camPos).Magnitude
 		if dist <= State.espDist then
-			box = computeScreenBox(target, viewport)
+			box = computeScreenBox(target, cam, viewport)
 			if box then
 				box.dist = dist
 			end
@@ -371,11 +489,12 @@ local function updateTargetEsp(target, cam, viewport, seen, lockedModel)
 		objects.healthFill.BackgroundColor3 = pal.espBad:Lerp(pal.espGood, pct)
 	end
 
+	local fullW, fullH = Astro.screenSize(viewport)
 	local labelTop = by - 32
 	if labelTop < 0 then
 		labelTop = by + bh + 4
 	end
-	local labelX = math.clamp(gx(box.midX) - 110, 2, math.max(2, math.floor(viewport.X * mx) - 222))
+	local labelX = math.clamp(gx(box.midX) - 110, 2, math.max(2, math.floor(fullW) - 222))
 	put("npos", objects.name, "Position", UDim2.fromOffset(labelX, labelTop))
 	put("ntext", objects.name, "Text", displayNameOf(target.player))
 	put("ncol", objects.name, "TextColor3", color)
@@ -399,7 +518,7 @@ local function updateTargetEsp(target, cam, viewport, seen, lockedModel)
 	end
 
 	if State.espTracer then
-		local ax, ay = gx(viewport.X * 0.5), gy(viewport.Y)
+		local ax, ay = math.floor(fullW * 0.5 + 0.5), math.floor(fullH + 0.5)
 		local tx, ty = gx(box.midX), gy(box.bottom)
 		local dx, dy = tx - ax, ty - ay
 		local length = math.sqrt(dx * dx + dy * dy)
@@ -444,7 +563,8 @@ local function updateAimMarker(cam)
 	end
 	local sx, sy, sz = Astro.cameraProject(point)
 	if sz and sz > 0.05 then
-		aimMarker.Position = UDim2.fromOffset(math.floor(sx + 0.5), math.floor(sy + 0.5))
+		local ox, oy, mx, my = Astro.espMap(cam.ViewportSize)
+		aimMarker.Position = UDim2.fromOffset(math.floor(sx * mx + ox + 0.5), math.floor(sy * my + oy + 0.5))
 		aimMarkerStroke.Color = Astro.PALETTE.cyan
 		aimMarker.Visible = true
 	elseif aimMarker.Visible then
