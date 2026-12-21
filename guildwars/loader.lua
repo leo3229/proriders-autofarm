@@ -14,7 +14,7 @@ local function fetchPart(index)
 		local ok, body = pcall(function()
 			return game:HttpGet(base .. "part" .. index .. ".lua?v=70", true)
 		end)
-		if ok and type(body) == "string" and #body > 100 and string.find(body, "Astro", 1, true) then
+		if ok and type(body) == "string" and #body > 100 and string.find(body, "ASTRO HUB · v7.0", 1, true) then
 			return body
 		end
 	end
