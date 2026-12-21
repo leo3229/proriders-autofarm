@@ -1,11 +1,7 @@
 -- ============================================================================
---  ASTRO HUB · v7.0 · Teil 2/5 · UI-Bausteine (Elemente)
+--  ASTRO HUB · v8.0 · Teil 2/7 · UI-Bausteine (Design-fähig)
 -- ============================================================================
 
-local Players = game:GetService("Players")
-local UserInputService = game:GetService("UserInputService")
-local Workspace = game:GetService("Workspace")
-local lp = Players.LocalPlayer
 local P = Astro.PALETTE
 local create = Astro.create
 local corner = Astro.corner
@@ -13,7 +9,51 @@ local stroke = Astro.stroke
 local gradient = Astro.gradient
 local label = Astro.label
 local tween = Astro.tween
+local themeBind = Astro.themeBind
 local TOUCH = Astro.isTouch == true
+
+-- Bild-Helfer: URL -> Custom-Asset, rbxassetid/rbxthumb bleibt direkt -----------
+
+local imageCache = {}
+
+function Astro.resolveImage(src, hint)
+	if type(src) ~= "string" or src == "" then
+		return nil
+	end
+	if string.find(src, "rbxasset", 1, true) or string.find(src, "rbxthumb", 1, true) then
+		return src
+	end
+	if not string.find(src, "http", 1, true) then
+		return src
+	end
+	local cached = imageCache[src]
+	if cached ~= nil then
+		return cached or nil
+	end
+	imageCache[src] = false
+	local ok, path = pcall(function()
+		if type(getcustomasset) ~= "function" then
+			error("getcustomasset fehlt")
+		end
+		local fileName = "astro_" .. tostring(hint or "image") .. ".png"
+		if type(writefile) == "function" then
+			local body = game:HttpGet(src, true)
+			if type(body) ~= "string" or #body < 100 then
+				error("leere Antwort")
+			end
+			writefile(fileName, body)
+		end
+		return getcustomasset(fileName)
+	end)
+	if ok and type(path) == "string" and path ~= "" then
+		imageCache[src] = path
+		return path
+	end
+	warn("[Astro Hub] Bild konnte nicht geladen werden: " .. tostring(path))
+	return nil
+end
+
+pcall(applyToggleImage)
 
 local uiGui = Instance.new("ScreenGui")
 uiGui.Name = "AstroHubUI"
@@ -31,7 +71,7 @@ do
 end
 Astro.uiGui = uiGui
 
-local ui = { tabs = {}, built = false, baseScale = 1 }
+local ui = { tabs = {}, built = false, baseScale = 1, active = nil, atoms = {} }
 Astro.ui = ui
 
 -- Zahlen formatieren -------------------------------------------------------------
@@ -43,51 +83,60 @@ local function formatNumber(v)
 	return string.format("%.2f", v)
 end
 
+local function seq(a, b)
+	return ColorSequence.new(a, b)
+end
+
 -- Schalter -----------------------------------------------------------------------
 
 local function makeToggle(parent, cfg)
 	local hasDesc = cfg.Desc ~= nil and cfg.Desc ~= ""
-	local height = hasDesc and (TOUCH and 52 or 46) or (TOUCH and 46 or 40)
+	local height = hasDesc and (TOUCH and 54 or 48) or (TOUCH and 48 or 42)
 	local row = create("Frame", {
 		Name = "Toggle_" .. tostring(cfg.Key or cfg.Title),
 		Size = UDim2.new(1, 0, 0, height),
 		BackgroundColor3 = P.row,
 		BorderSizePixel = 0,
 	}, parent)
-	corner(row, 10)
-	stroke(row, P.rowLine, 1, 0.5)
+	corner(row, "row")
+	local rowStroke = stroke(row, P.rowLine, 1, 0.55)
 	local title = label(row, {
-		Position = UDim2.fromOffset(12, hasDesc and (TOUCH and 6 or 5) or 0),
-		Size = UDim2.new(1, -(TOUCH and 72 or 64), 0, hasDesc and 18 or height),
+		Position = UDim2.fromOffset(14, hasDesc and (TOUCH and 7 or 6) or 0),
+		Size = UDim2.new(1, -(TOUCH and 84 or 72), 0, hasDesc and 18 or height),
 		Text = cfg.Title or "",
 		TextSize = 13,
 		Font = Enum.Font.GothamMedium,
 	})
+	local desc = nil
 	if hasDesc then
-		label(row, {
-			Position = UDim2.fromOffset(12, TOUCH and 26 or 22),
-			Size = UDim2.new(1, -(TOUCH and 72 or 64), 0, 15),
+		desc = label(row, {
+			Position = UDim2.fromOffset(14, TOUCH and 28 or 24),
+			Size = UDim2.new(1, -(TOUCH and 84 or 72), 0, 14),
 			Text = cfg.Desc,
-			TextSize = 11,
+			TextSize = 10,
 			TextColor3 = P.dim,
 		})
 	end
+	local swW, swH = TOUCH and 46 or 42, TOUCH and 26 or 24
+	local knobSize = TOUCH and 20 or 18
 	local switch = create("Frame", {
+		Name = "Switch",
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -10, 0.5, 0),
-		Size = UDim2.fromOffset(TOUCH and 44 or 38, TOUCH and 26 or 22),
+		Position = UDim2.new(1, -12, 0.5, 0),
+		Size = UDim2.fromOffset(swW, swH),
 		BackgroundColor3 = P.track,
 		BorderSizePixel = 0,
 	}, row)
-	corner(switch, 999)
-	local swStroke = stroke(switch, P.rowLine, 1, 0.5)
+	corner(switch, "pill")
+	local swStroke = stroke(switch, P.rowLine, 1, 0.55)
 	local swGrad = gradient(switch, P.cyan, P.violet, 0)
 	swGrad.Enabled = false
 	local knob = create("Frame", {
+		Name = "Knob",
 		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 2, 0.5, 0),
-		Size = UDim2.fromOffset(TOUCH and 20 or 18, TOUCH and 20 or 18),
-		BackgroundColor3 = Color3.fromRGB(190, 200, 225),
+		Position = UDim2.new(0, 3, 0.5, 0),
+		Size = UDim2.fromOffset(knobSize, knobSize),
+		BackgroundColor3 = P.dim,
 		BorderSizePixel = 0,
 	}, switch)
 	corner(knob, 999)
@@ -100,11 +149,14 @@ local function makeToggle(parent, cfg)
 
 	local value = cfg.Value and true or false
 	local function visual(animate)
+		local pal = Astro.PALETTE
+		swGrad.Color = seq(pal.cyan, pal.violet)
 		swGrad.Enabled = value
-		swStroke.Color = value and P.cyan or P.rowLine
-		swStroke.Transparency = value and 0.45 or 0.5
-		knob.BackgroundColor3 = value and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(190, 200, 225)
-		local goal = value and UDim2.new(0, TOUCH and 22 or 18, 0.5, 0) or UDim2.new(0, 2, 0.5, 0)
+		switch.BackgroundColor3 = value and pal.cyan or pal.track
+		swStroke.Color = value and pal.cyan or pal.rowLine
+		swStroke.Transparency = value and 0.45 or 0.55
+		knob.BackgroundColor3 = value and pal.knob or pal.dim
+		local goal = UDim2.new(0, value and (swW - knobSize - 3) or 3, 0.5, 0)
 		if animate and tween(knob, 0.13, { Position = goal }) then
 			return
 		end
@@ -113,6 +165,16 @@ local function makeToggle(parent, cfg)
 	visual(false)
 
 	local element = { value = value, row = row, title = title }
+	themeBind(function()
+		local pal = Astro.PALETTE
+		row.BackgroundColor3 = pal.row
+		rowStroke.Color = pal.rowLine
+		title.TextColor3 = pal.text
+		if desc then
+			desc.TextColor3 = pal.dim
+		end
+		visual(false)
+	end)
 	hit.Activated:Connect(function()
 		value = not value
 		element.value = value
@@ -122,10 +184,10 @@ local function makeToggle(parent, cfg)
 		end
 	end)
 	hit.MouseEnter:Connect(function()
-		row.BackgroundColor3 = P.rowHover
+		row.BackgroundColor3 = Astro.PALETTE.rowHover
 	end)
 	hit.MouseLeave:Connect(function()
-		row.BackgroundColor3 = P.row
+		row.BackgroundColor3 = Astro.PALETTE.row
 	end)
 
 	function element:Set(v)
@@ -144,65 +206,67 @@ local function makeSlider(parent, cfg)
 	local step = tonumber(cfg.Step) or 1
 	local row = create("Frame", {
 		Name = "Slider_" .. tostring(cfg.Key or cfg.Title),
-		Size = UDim2.new(1, 0, 0, TOUCH and 56 or 48),
+		Size = UDim2.new(1, 0, 0, TOUCH and 60 or 54),
 		BackgroundColor3 = P.row,
 		BorderSizePixel = 0,
 	}, parent)
-	corner(row, 10)
-	stroke(row, P.rowLine, 1, 0.5)
-	label(row, {
-		Position = UDim2.fromOffset(12, TOUCH and 7 or 6),
-		Size = UDim2.new(1, -92, 0, 16),
+	corner(row, "row")
+	local rowStroke = stroke(row, P.rowLine, 1, 0.55)
+	local title = label(row, {
+		Position = UDim2.fromOffset(14, TOUCH and 8 or 7),
+		Size = UDim2.new(1, -100, 0, 16),
 		Text = cfg.Title or "",
 		TextSize = 13,
 		Font = Enum.Font.GothamMedium,
 	})
 	local chip = create("Frame", {
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -10, 0, 5),
-		Size = UDim2.fromOffset(62, 18),
+		Position = UDim2.new(1, -12, 0, TOUCH and 6 or 5),
+		Size = UDim2.fromOffset(64, 18),
 		BackgroundColor3 = P.cyan,
-		BackgroundTransparency = 0.86,
+		BackgroundTransparency = 0.88,
 		BorderSizePixel = 0,
 	}, row)
-	corner(chip, 999)
+	corner(chip, "pill")
 	local valueLabel = label(chip, {
 		Size = UDim2.fromScale(1, 1),
 		Text = "",
 		TextSize = 11,
 		TextColor3 = P.cyan,
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Font = Enum.Font.GothamBold,
+		Font = Enum.Font.Code,
 	})
 	local track = create("Frame", {
 		Name = "Track",
 		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 12, 0, TOUCH and 42 or 36),
-		Size = UDim2.new(1, -24, 0, 5),
+		Position = UDim2.new(0, 14, 0, TOUCH and 46 or 40),
+		Size = UDim2.new(1, -28, 0, 4),
 		BackgroundColor3 = P.track,
 		BorderSizePixel = 0,
 	}, row)
-	corner(track, 999)
+	corner(track, "pill")
 	local fill = create("Frame", {
 		Size = UDim2.new(0, 0, 1, 0),
 		BackgroundColor3 = P.cyan,
 		BorderSizePixel = 0,
 	}, track)
-	corner(fill, 999)
-	gradient(fill, P.cyan, P.violet, 0)
+	corner(fill, "pill")
+	local fillGrad = gradient(fill, P.cyan, P.violet, 0)
+	local knobSize = TOUCH and 16 or 14
 	local knob = create("Frame", {
+		Name = "Knob",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.new(0, 0, 0.5, 0),
-		Size = UDim2.fromOffset(TOUCH and 18 or 14, TOUCH and 18 or 14),
-		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+		Size = UDim2.fromOffset(knobSize, knobSize),
+		BackgroundColor3 = P.knob,
 		BorderSizePixel = 0,
 	}, track)
 	corner(knob, 999)
-	stroke(knob, P.cyan, 1.5, 0.25)
+	local knobStroke = stroke(knob, P.knobLine, 2, 0.05)
 	local hit = create("TextButton", {
 		Name = "SliderHit_" .. tostring(cfg.Key or cfg.Title),
-		Position = UDim2.new(0, 0, 0, 24),
-		Size = UDim2.new(1, 0, 0, TOUCH and 32 or 24),
+		Position = UDim2.new(0, 0, 0, 26),
+		Size = UDim2.new(1, 0, 0, TOUCH and 34 or 26),
 		BackgroundTransparency = 1,
 		Text = "",
 		AutoButtonColor = false,
@@ -280,6 +344,21 @@ local function makeSlider(parent, cfg)
 	end)
 	visual()
 
+	themeBind(function()
+		local pal = Astro.PALETTE
+		row.BackgroundColor3 = pal.row
+		rowStroke.Color = pal.rowLine
+		title.TextColor3 = pal.text
+		chip.BackgroundColor3 = pal.cyan
+		valueLabel.TextColor3 = pal.cyan
+		track.BackgroundColor3 = pal.track
+		fill.BackgroundColor3 = pal.cyan
+		fillGrad.Color = seq(pal.cyan, pal.violet)
+		knob.BackgroundColor3 = pal.knob
+		knobStroke.Color = pal.knobLine
+		visual()
+	end)
+
 	function element:Set(v)
 		value = tonumber(v) or minV
 		element.value = value
@@ -295,17 +374,17 @@ local function makeDropdown(parent, cfg)
 	local value = cfg.Value or values[1] or ""
 	local row = create("Frame", {
 		Name = "Dropdown_" .. tostring(cfg.Key or cfg.Title),
-		Size = UDim2.new(1, 0, 0, TOUCH and 46 or 42),
+		Size = UDim2.new(1, 0, 0, TOUCH and 48 or 44),
 		BackgroundColor3 = P.row,
 		BorderSizePixel = 0,
 	}, parent)
-	corner(row, 10)
-	stroke(row, P.rowLine, 1, 0.5)
-	local btnW = TOUCH and 136 or 128
-	local btnH = TOUCH and 32 or 26
-	label(row, {
-		Position = UDim2.fromOffset(12, 0),
-		Size = UDim2.new(1, -(btnW + 28), 1, 0),
+	corner(row, "row")
+	local rowStroke = stroke(row, P.rowLine, 1, 0.55)
+	local btnW = TOUCH and 150 or 140
+	local btnH = TOUCH and 32 or 28
+	local title = label(row, {
+		Position = UDim2.fromOffset(14, 0),
+		Size = UDim2.new(1, -(btnW + 32), 1, 0),
 		Text = cfg.Title or "",
 		TextSize = 13,
 		Font = Enum.Font.GothamMedium,
@@ -313,25 +392,25 @@ local function makeDropdown(parent, cfg)
 	local btn = create("TextButton", {
 		Name = "DropdownBtn_" .. tostring(cfg.Key or cfg.Title),
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -8, 0.5, 0),
+		Position = UDim2.new(1, -10, 0.5, 0),
 		Size = UDim2.fromOffset(btnW, btnH),
 		BackgroundColor3 = P.card,
 		Text = "",
 		AutoButtonColor = false,
 	}, row)
-	corner(btn, 8)
-	stroke(btn, P.cyan, 1, 0.65)
+	corner(btn, "small")
+	local btnStroke = stroke(btn, P.cyan, 1, 0.6)
 	local btnText = label(btn, {
-		Position = UDim2.fromOffset(10, 0),
-		Size = UDim2.new(1, -28, 1, 0),
+		Position = UDim2.fromOffset(11, 0),
+		Size = UDim2.new(1, -30, 1, 0),
 		Text = tostring(value),
 		TextSize = 12,
 		Font = Enum.Font.GothamMedium,
 		TextColor3 = P.cyan,
 	})
-	label(btn, {
+	local arrow = label(btn, {
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -8, 0.5, 0),
+		Position = UDim2.new(1, -9, 0.5, 0),
 		Size = UDim2.fromOffset(14, 14),
 		Text = "▾",
 		TextSize = 12,
@@ -356,10 +435,11 @@ local function makeDropdown(parent, cfg)
 		if not layer then
 			return
 		end
+		local pal = Astro.PALETTE
 		local absPos = btn.AbsolutePosition
 		local absSize = btn.AbsoluteSize
-		local itemH = TOUCH and 34 or 28
-		local listW = math.max(absSize.X, 128)
+		local itemH = TOUCH and 36 or 30
+		local listW = math.max(absSize.X, 136)
 		local listH = #values * itemH + 8
 		local cam = Workspace.CurrentCamera
 		local vp = (cam and cam.ViewportSize) or Vector2.new(1280, 720)
@@ -382,29 +462,29 @@ local function makeDropdown(parent, cfg)
 		local frame = create("Frame", {
 			Size = UDim2.fromOffset(listW, listH),
 			Position = UDim2.fromOffset(px, py),
-			BackgroundColor3 = P.card,
+			BackgroundColor3 = pal.card,
 			BorderSizePixel = 0,
 		}, layer)
-		corner(frame, 10)
-		stroke(frame, P.cyan, 1, 0.45)
+		corner(frame, "small")
+		stroke(frame, pal.cyan, 1, 0.45)
 		for index, option in ipairs(values) do
 			local isSel = (option == value)
 			local item = create("TextButton", {
 				Position = UDim2.fromOffset(4, 4 + (index - 1) * itemH),
 				Size = UDim2.new(1, -8, 0, itemH - 2),
-				BackgroundColor3 = P.row,
+				BackgroundColor3 = pal.row,
 				BackgroundTransparency = 1,
 				Text = "",
 				AutoButtonColor = false,
 			}, frame)
-			corner(item, 7)
+			corner(item, "small")
 			label(item, {
-				Position = UDim2.fromOffset(8, 0),
-				Size = UDim2.new(1, -16, 1, 0),
+				Position = UDim2.fromOffset(9, 0),
+				Size = UDim2.new(1, -18, 1, 0),
 				Text = (isSel and "✓  " or "") .. tostring(option),
 				TextSize = 12,
 				TextXAlignment = Enum.TextXAlignment.Left,
-				TextColor3 = isSel and P.cyan or P.text,
+				TextColor3 = isSel and pal.cyan or pal.text,
 			})
 			item.MouseEnter:Connect(function()
 				item.BackgroundTransparency = 0.4
@@ -432,6 +512,18 @@ local function makeDropdown(parent, cfg)
 		end
 	end)
 
+	themeBind(function()
+		local pal = Astro.PALETTE
+		closePopup()
+		row.BackgroundColor3 = pal.row
+		rowStroke.Color = pal.rowLine
+		title.TextColor3 = pal.text
+		btn.BackgroundColor3 = pal.card
+		btnStroke.Color = pal.cyan
+		btnText.TextColor3 = pal.cyan
+		arrow.TextColor3 = pal.cyan
+	end)
+
 	function element:Set(v)
 		value = v
 		element.value = value
@@ -446,186 +538,47 @@ end
 -- Knopf --------------------------------------------------------------------------
 
 local function makeButton(parent, cfg)
-	local accent = cfg.Color or P.cyan
+	local role = cfg.Role or "cyan"
+	local fixed = cfg.Color
+	local function accent()
+		if fixed then
+			return fixed
+		end
+		return Astro.PALETTE[role] or Astro.PALETTE.cyan
+	end
 	local btn = create("TextButton", {
 		Name = "Btn_" .. tostring(cfg.Id or cfg.Title or "action"),
-		Size = UDim2.new(1, 0, 0, TOUCH and 42 or 36),
-		BackgroundColor3 = accent,
+		Size = UDim2.new(1, 0, 0, TOUCH and 44 or 40),
+		BackgroundColor3 = accent(),
 		BorderSizePixel = 0,
 		Text = "",
 		AutoButtonColor = false,
 	}, parent)
-	corner(btn, 10)
-	gradient(btn, accent, P.violet, 0)
-	stroke(btn, Color3.fromRGB(255, 255, 255), 1, 0.78)
-	label(btn, {
-		Size = UDim2.new(1, 0, 1, 0),
+	corner(btn, "row")
+	local btnGrad = gradient(btn, accent(), P.violet, 0)
+	local btnStroke = stroke(btn, P.ink, 1, 0.65)
+	local btnLabel = label(btn, {
+		Size = UDim2.fromScale(1, 1),
 		Text = cfg.Title or "OK",
 		TextSize = 13,
 		Font = Enum.Font.GothamBold,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextColor3 = P.ink,
 	})
+	themeBind(function()
+		local pal = Astro.PALETTE
+		local c = accent()
+		btn.BackgroundColor3 = c
+		btnGrad.Color = seq(c, pal.violet)
+		btnStroke.Color = pal.ink
+		btnLabel.TextColor3 = pal.ink
+	end)
 	btn.Activated:Connect(function()
 		if cfg.Callback then
 			pcall(cfg.Callback)
 		end
 	end)
 	return btn
-end
-
--- Textkarte ----------------------------------------------------------------------
-
-local function makeParagraph(parent, cfg)
-	local row = create("Frame", {
-		Name = "Paragraph",
-		Size = UDim2.new(1, 0, 0, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundColor3 = P.row,
-		BorderSizePixel = 0,
-	}, parent)
-	corner(row, 10)
-	stroke(row, P.rowLine, 1, 0.6)
-	create("UIPadding", {
-		PaddingTop = UDim.new(0, 8),
-		PaddingBottom = UDim.new(0, 8),
-		PaddingLeft = UDim.new(0, 12),
-		PaddingRight = UDim.new(0, 12),
-	}, row)
-
-	local title, desc
-	local reserve = cfg.Badge and 74 or 0
-	if cfg.Image then
-		local imageSize = cfg.ImageSize or 40
-		create("UIListLayout", {
-			FillDirection = Enum.FillDirection.Horizontal,
-			SortOrder = Enum.SortOrder.LayoutOrder,
-			VerticalAlignment = Enum.VerticalAlignment.Center,
-			Padding = UDim.new(0, 10),
-		}, row)
-		local image = create("ImageLabel", {
-			Size = UDim2.fromOffset(imageSize, imageSize),
-			BackgroundTransparency = 1,
-			Image = cfg.Image,
-			ScaleType = Enum.ScaleType.Crop,
-			LayoutOrder = 1,
-		}, row)
-		corner(image, 10)
-		stroke(image, P.cyan, 1, 0.6)
-		local col = create("Frame", {
-			Size = UDim2.new(1, -(imageSize + 10), 0, 0),
-			AutomaticSize = Enum.AutomaticSize.Y,
-			BackgroundTransparency = 1,
-			LayoutOrder = 2,
-		}, row)
-		create("UIListLayout", {
-			FillDirection = Enum.FillDirection.Vertical,
-			SortOrder = Enum.SortOrder.LayoutOrder,
-			Padding = UDim.new(0, 2),
-		}, col)
-		title = label(col, { Size = UDim2.new(1, -reserve, 0, 18), Text = cfg.Title or "", TextSize = 13, Font = Enum.Font.GothamBold, LayoutOrder = 1 })
-		desc = label(col, { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Text = cfg.Desc or "", TextSize = 11, TextColor3 = P.dim, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, LayoutOrder = 2 })
-	else
-		create("UIListLayout", {
-			FillDirection = Enum.FillDirection.Vertical,
-			SortOrder = Enum.SortOrder.LayoutOrder,
-			Padding = UDim.new(0, 2),
-		}, row)
-		title = label(row, { Size = UDim2.new(1, -reserve, 0, 18), Text = cfg.Title or "", TextSize = 13, Font = Enum.Font.GothamBold, LayoutOrder = 1 })
-		desc = label(row, { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Text = cfg.Desc or "", TextSize = 11, TextColor3 = P.dim, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, LayoutOrder = 2 })
-	end
-	if cfg.Badge then
-		local badgeColor = cfg.BadgeColor or P.cyan
-		local badge = create("Frame", {
-			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, 0, 0, 1),
-			Size = UDim2.fromOffset(64, 18),
-			BackgroundColor3 = badgeColor,
-			BackgroundTransparency = 0.84,
-			BorderSizePixel = 0,
-			ZIndex = 3,
-		}, row)
-		corner(badge, 999)
-		label(badge, {
-			Size = UDim2.fromScale(1, 1),
-			Text = tostring(cfg.Badge),
-			TextSize = 9,
-			Font = Enum.Font.GothamBold,
-			TextColor3 = badgeColor,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			ZIndex = 4,
-		})
-	end
-
-	local element = { row = row }
-	function element:SetDesc(text)
-		desc.Text = tostring(text or "")
-	end
-	function element:SetTitle(text)
-		title.Text = tostring(text or "")
-	end
-	return element
-end
-
--- Kachel-Reihe (Dashboard) -------------------------------------------------------
-
-local function makeTiles(parent, cfg)
-	local items = cfg.Items or {}
-	local n = math.max(1, #items)
-	local row = create("Frame", {
-		Name = "Tiles",
-		Size = UDim2.new(1, 0, 0, 66),
-		BackgroundTransparency = 1,
-	}, parent)
-	create("UIListLayout", {
-		FillDirection = Enum.FillDirection.Horizontal,
-		SortOrder = Enum.SortOrder.LayoutOrder,
-		Padding = UDim.new(0, 6),
-	}, row)
-	local vals = {}
-	for i, item in ipairs(items) do
-		local card = create("Frame", {
-			Name = "Tile_" .. tostring(item.Title),
-			Size = UDim2.new(1 / n, -6 * (n - 1) / n, 1, 0),
-			BackgroundColor3 = P.row,
-			BorderSizePixel = 0,
-			LayoutOrder = i,
-		}, row)
-		corner(card, 10)
-		stroke(card, item.Color or P.rowLine, 1, 0.5)
-		local bar = create("Frame", {
-			Size = UDim2.fromOffset(3, 14),
-			Position = UDim2.fromOffset(9, 11),
-			BackgroundColor3 = item.Color or P.cyan,
-			BorderSizePixel = 0,
-		}, card)
-		corner(bar, 999)
-		label(card, {
-			Position = UDim2.fromOffset(18, 9),
-			Size = UDim2.new(1, -24, 0, 13),
-			Text = tostring(item.Title or ""),
-			TextSize = 10,
-			TextColor3 = P.dim,
-			Font = Enum.Font.GothamMedium,
-		})
-		vals[i] = label(card, {
-			Position = UDim2.fromOffset(18, 24),
-			Size = UDim2.new(1, -24, 0, 28),
-			Text = tostring(item.Value or "–"),
-			TextSize = 21,
-			Font = Enum.Font.GothamBold,
-			TextColor3 = P.text,
-		})
-	end
-	local element = { row = row }
-	function element:SetValue(index, text)
-		local val = vals[index]
-		text = tostring(text)
-		if val and val.Text ~= text then
-			val.Text = text
-		end
-	end
-	return element
 end
 
 -- Sektion in einem Tab -----------------------------------------------------------
@@ -639,32 +592,41 @@ local function makeSection(tabObj, cfg, order)
 		LayoutOrder = order,
 	}, tabObj.frame)
 
+	create("UIListLayout", {
+		FillDirection = Enum.FillDirection.Vertical,
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Padding = UDim.new(0, 0),
+	}, section)
+
+	local hasDesc = cfg.Desc ~= nil and cfg.Desc ~= ""
+	local headH = hasDesc and 40 or 28
 	local header = create("Frame", {
-		Size = UDim2.new(1, 0, 0, cfg.Desc and 38 or 24),
+		Size = UDim2.new(1, 0, 0, headH),
 		BackgroundTransparency = 1,
 		LayoutOrder = 1,
 	}, section)
-	local bar = create("Frame", {
-		Size = UDim2.fromOffset(3, 16),
-		Position = UDim2.fromOffset(1, cfg.Desc and 2 or 4),
-		BackgroundColor3 = P.cyan,
-		BorderSizePixel = 0,
-	}, header)
-	corner(bar, 999)
-	gradient(bar, P.cyan, P.violet, 90)
-	label(header, {
-		Position = UDim2.fromOffset(12, 0),
-		Size = UDim2.new(1, -16, 0, 19),
-		Text = cfg.Title or "",
-		TextSize = 14,
+	local num = label(header, {
+		Position = UDim2.fromOffset(2, 0),
+		Size = UDim2.fromOffset(28, 22),
+		Text = string.format("%02d", order),
+		TextSize = 11,
+		Font = Enum.Font.Code,
+		TextColor3 = P.cyan,
+	})
+	local title = label(header, {
+		Position = UDim2.fromOffset(32, 0),
+		Size = UDim2.new(1, -32, 0, 22),
+		Text = string.upper(cfg.Title or ""),
+		TextSize = 13,
 		Font = Enum.Font.GothamBold,
 	})
-	if cfg.Desc then
-		label(header, {
-			Position = UDim2.fromOffset(12, 19),
-			Size = UDim2.new(1, -16, 0, 15),
+	local desc = nil
+	if hasDesc then
+		desc = label(header, {
+			Position = UDim2.fromOffset(32, 21),
+			Size = UDim2.new(1, -32, 0, 15),
 			Text = cfg.Desc,
-			TextSize = 11,
+			TextSize = 10,
 			TextColor3 = P.dim,
 		})
 	end
@@ -677,20 +639,31 @@ local function makeSection(tabObj, cfg, order)
 		LayoutOrder = 2,
 		Visible = cfg.Opened ~= false,
 	}, section)
-	corner(body, 12)
-	stroke(body, P.cardLine, 1, 0.55)
+	corner(body, "card")
+	local bodyStroke = stroke(body, P.cardLine, 1, 0.45)
 	create("UIPadding", {
-		PaddingTop = UDim.new(0, 7),
-		PaddingBottom = UDim.new(0, 7),
-		PaddingLeft = UDim.new(0, 7),
-		PaddingRight = UDim.new(0, 7),
+		PaddingTop = UDim.new(0, 8),
+		PaddingBottom = UDim.new(0, 8),
+		PaddingLeft = UDim.new(0, 8),
+		PaddingRight = UDim.new(0, 8),
 	}, body)
 	create("UIListLayout", {
 		FillDirection = Enum.FillDirection.Vertical,
 		SortOrder = Enum.SortOrder.LayoutOrder,
-		Padding = UDim.new(0, 5),
+		Padding = UDim.new(0, 6),
 	}, body)
 	create("Frame", { Size = UDim2.new(1, 0, 0, 4), BackgroundTransparency = 1, LayoutOrder = 0 }, section)
+
+	themeBind(function()
+		local pal = Astro.PALETTE
+		num.TextColor3 = pal.cyan
+		title.TextColor3 = pal.text
+		if desc then
+			desc.TextColor3 = pal.dim
+		end
+		body.BackgroundColor3 = pal.card
+		bodyStroke.Color = pal.cardLine
+	end)
 
 	local sectionObj = { body = body, elements = body }
 	function sectionObj:Toggle(c)
@@ -706,10 +679,10 @@ local function makeSection(tabObj, cfg, order)
 		return makeButton(body, c or {})
 	end
 	function sectionObj:Paragraph(c)
-		return makeParagraph(body, c or {})
+		return ui.atoms.paragraph(body, c or {})
 	end
 	function sectionObj:Tiles(c)
-		return makeTiles(body, c or {})
+		return ui.atoms.tiles(body, c or {})
 	end
 	return sectionObj
 end
