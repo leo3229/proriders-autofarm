@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v6.0 · Teil 2/6 · UI-Bausteine (Elemente)
+--  ASTRO HUB · v7.0 · Teil 2/5 · UI-Bausteine (Elemente)
 -- ============================================================================
 
 local Players = game:GetService("Players")
@@ -13,6 +13,7 @@ local stroke = Astro.stroke
 local gradient = Astro.gradient
 local label = Astro.label
 local tween = Astro.tween
+local TOUCH = Astro.isTouch == true
 
 local uiGui = Instance.new("ScreenGui")
 uiGui.Name = "AstroHubUI"
@@ -46,7 +47,7 @@ end
 
 local function makeToggle(parent, cfg)
 	local hasDesc = cfg.Desc ~= nil and cfg.Desc ~= ""
-	local height = hasDesc and 46 or 40
+	local height = hasDesc and (TOUCH and 52 or 46) or (TOUCH and 46 or 40)
 	local row = create("Frame", {
 		Name = "Toggle_" .. tostring(cfg.Key or cfg.Title),
 		Size = UDim2.new(1, 0, 0, height),
@@ -56,16 +57,16 @@ local function makeToggle(parent, cfg)
 	corner(row, 10)
 	stroke(row, P.rowLine, 1, 0.5)
 	local title = label(row, {
-		Position = UDim2.fromOffset(12, hasDesc and 5 or 0),
-		Size = UDim2.new(1, -64, 0, hasDesc and 18 or height),
+		Position = UDim2.fromOffset(12, hasDesc and (TOUCH and 6 or 5) or 0),
+		Size = UDim2.new(1, -(TOUCH and 72 or 64), 0, hasDesc and 18 or height),
 		Text = cfg.Title or "",
 		TextSize = 13,
 		Font = Enum.Font.GothamMedium,
 	})
 	if hasDesc then
 		label(row, {
-			Position = UDim2.fromOffset(12, 22),
-			Size = UDim2.new(1, -64, 0, 15),
+			Position = UDim2.fromOffset(12, TOUCH and 26 or 22),
+			Size = UDim2.new(1, -(TOUCH and 72 or 64), 0, 15),
 			Text = cfg.Desc,
 			TextSize = 11,
 			TextColor3 = P.dim,
@@ -74,7 +75,7 @@ local function makeToggle(parent, cfg)
 	local switch = create("Frame", {
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -10, 0.5, 0),
-		Size = UDim2.fromOffset(38, 22),
+		Size = UDim2.fromOffset(TOUCH and 44 or 38, TOUCH and 26 or 22),
 		BackgroundColor3 = P.track,
 		BorderSizePixel = 0,
 	}, row)
@@ -85,7 +86,7 @@ local function makeToggle(parent, cfg)
 	local knob = create("Frame", {
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 2, 0.5, 0),
-		Size = UDim2.fromOffset(18, 18),
+		Size = UDim2.fromOffset(TOUCH and 20 or 18, TOUCH and 20 or 18),
 		BackgroundColor3 = Color3.fromRGB(190, 200, 225),
 		BorderSizePixel = 0,
 	}, switch)
@@ -103,7 +104,7 @@ local function makeToggle(parent, cfg)
 		swStroke.Color = value and P.cyan or P.rowLine
 		swStroke.Transparency = value and 0.45 or 0.5
 		knob.BackgroundColor3 = value and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(190, 200, 225)
-		local goal = value and UDim2.new(0, 18, 0.5, 0) or UDim2.new(0, 2, 0.5, 0)
+		local goal = value and UDim2.new(0, TOUCH and 22 or 18, 0.5, 0) or UDim2.new(0, 2, 0.5, 0)
 		if animate and tween(knob, 0.13, { Position = goal }) then
 			return
 		end
@@ -111,8 +112,10 @@ local function makeToggle(parent, cfg)
 	end
 	visual(false)
 
+	local element = { value = value, row = row, title = title }
 	hit.Activated:Connect(function()
 		value = not value
+		element.value = value
 		visual(true)
 		if cfg.Callback then
 			cfg.Callback(value)
@@ -125,9 +128,9 @@ local function makeToggle(parent, cfg)
 		row.BackgroundColor3 = P.row
 	end)
 
-	local element = { value = value, row = row, title = title }
 	function element:Set(v)
 		value = v and true or false
+		element.value = value
 		visual(false)
 	end
 	return element
@@ -141,14 +144,14 @@ local function makeSlider(parent, cfg)
 	local step = tonumber(cfg.Step) or 1
 	local row = create("Frame", {
 		Name = "Slider_" .. tostring(cfg.Key or cfg.Title),
-		Size = UDim2.new(1, 0, 0, 48),
+		Size = UDim2.new(1, 0, 0, TOUCH and 56 or 48),
 		BackgroundColor3 = P.row,
 		BorderSizePixel = 0,
 	}, parent)
 	corner(row, 10)
 	stroke(row, P.rowLine, 1, 0.5)
 	label(row, {
-		Position = UDim2.fromOffset(12, 6),
+		Position = UDim2.fromOffset(12, TOUCH and 7 or 6),
 		Size = UDim2.new(1, -92, 0, 16),
 		Text = cfg.Title or "",
 		TextSize = 13,
@@ -172,8 +175,9 @@ local function makeSlider(parent, cfg)
 		Font = Enum.Font.GothamBold,
 	})
 	local track = create("Frame", {
+		Name = "Track",
 		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 12, 0, 36),
+		Position = UDim2.new(0, 12, 0, TOUCH and 42 or 36),
 		Size = UDim2.new(1, -24, 0, 5),
 		BackgroundColor3 = P.track,
 		BorderSizePixel = 0,
@@ -189,7 +193,7 @@ local function makeSlider(parent, cfg)
 	local knob = create("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.new(0, 0, 0.5, 0),
-		Size = UDim2.fromOffset(14, 14),
+		Size = UDim2.fromOffset(TOUCH and 18 or 14, TOUCH and 18 or 14),
 		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
 		BorderSizePixel = 0,
 	}, track)
@@ -198,7 +202,7 @@ local function makeSlider(parent, cfg)
 	local hit = create("TextButton", {
 		Name = "SliderHit_" .. tostring(cfg.Key or cfg.Title),
 		Position = UDim2.new(0, 0, 0, 24),
-		Size = UDim2.new(1, 0, 0, 24),
+		Size = UDim2.new(1, 0, 0, TOUCH and 32 or 24),
 		BackgroundTransparency = 1,
 		Text = "",
 		AutoButtonColor = false,
@@ -220,6 +224,8 @@ local function makeSlider(parent, cfg)
 	end
 
 	local dragging = false
+	local activeInput = nil
+	local element = { value = value, row = row }
 	local function fromInput(input)
 		local trackX = track.AbsolutePosition.X
 		local trackW = track.AbsoluteSize.X
@@ -235,6 +241,7 @@ local function makeSlider(parent, cfg)
 		raw = math.floor(raw * 100 + 0.5) / 100
 		if raw ~= value then
 			value = raw
+			element.value = value
 			visual()
 			if cfg.Callback then
 				cfg.Callback(value)
@@ -243,13 +250,17 @@ local function makeSlider(parent, cfg)
 	end
 	hit.InputBegan:Connect(function(input)
 		local t = input.UserInputType
+		if dragging then
+			return
+		end
 		if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then
 			dragging = true
+			activeInput = input
 			fromInput(input)
 		end
 	end)
 	UserInputService.InputChanged:Connect(function(input)
-		if not dragging then
+		if not dragging or input ~= activeInput then
 			return
 		end
 		local t = input.UserInputType
@@ -258,19 +269,20 @@ local function makeSlider(parent, cfg)
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)
-		if not dragging then
+		if not dragging or input ~= activeInput then
 			return
 		end
 		local t = input.UserInputType
 		if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then
 			dragging = false
+			activeInput = nil
 		end
 	end)
 	visual()
 
-	local element = { value = value, row = row }
 	function element:Set(v)
 		value = tonumber(v) or minV
+		element.value = value
 		visual()
 	end
 	return element
@@ -283,15 +295,17 @@ local function makeDropdown(parent, cfg)
 	local value = cfg.Value or values[1] or ""
 	local row = create("Frame", {
 		Name = "Dropdown_" .. tostring(cfg.Key or cfg.Title),
-		Size = UDim2.new(1, 0, 0, 42),
+		Size = UDim2.new(1, 0, 0, TOUCH and 46 or 42),
 		BackgroundColor3 = P.row,
 		BorderSizePixel = 0,
 	}, parent)
 	corner(row, 10)
 	stroke(row, P.rowLine, 1, 0.5)
+	local btnW = TOUCH and 136 or 128
+	local btnH = TOUCH and 32 or 26
 	label(row, {
 		Position = UDim2.fromOffset(12, 0),
-		Size = UDim2.new(1, -156, 1, 0),
+		Size = UDim2.new(1, -(btnW + 28), 1, 0),
 		Text = cfg.Title or "",
 		TextSize = 13,
 		Font = Enum.Font.GothamMedium,
@@ -300,7 +314,7 @@ local function makeDropdown(parent, cfg)
 		Name = "DropdownBtn_" .. tostring(cfg.Key or cfg.Title),
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -8, 0.5, 0),
-		Size = UDim2.fromOffset(128, 26),
+		Size = UDim2.fromOffset(btnW, btnH),
 		BackgroundColor3 = P.card,
 		Text = "",
 		AutoButtonColor = false,
@@ -326,6 +340,7 @@ local function makeDropdown(parent, cfg)
 	})
 
 	local popup = nil
+	local element = { value = value, row = row }
 	local function closePopup()
 		if popup then
 			pcall(function()
@@ -343,8 +358,9 @@ local function makeDropdown(parent, cfg)
 		end
 		local absPos = btn.AbsolutePosition
 		local absSize = btn.AbsoluteSize
+		local itemH = TOUCH and 34 or 28
 		local listW = math.max(absSize.X, 128)
-		local listH = #values * 28 + 8
+		local listH = #values * itemH + 8
 		local cam = Workspace.CurrentCamera
 		local vp = (cam and cam.ViewportSize) or Vector2.new(1280, 720)
 		local px = math.floor(absPos.X)
@@ -374,8 +390,8 @@ local function makeDropdown(parent, cfg)
 		for index, option in ipairs(values) do
 			local isSel = (option == value)
 			local item = create("TextButton", {
-				Position = UDim2.fromOffset(4, 4 + (index - 1) * 28),
-				Size = UDim2.new(1, -8, 0, 26),
+				Position = UDim2.fromOffset(4, 4 + (index - 1) * itemH),
+				Size = UDim2.new(1, -8, 0, itemH - 2),
 				BackgroundColor3 = P.row,
 				BackgroundTransparency = 1,
 				Text = "",
@@ -398,6 +414,7 @@ local function makeDropdown(parent, cfg)
 			end)
 			item.Activated:Connect(function()
 				value = option
+				element.value = option
 				btnText.Text = tostring(option)
 				closePopup()
 				if cfg.Callback then
@@ -415,9 +432,9 @@ local function makeDropdown(parent, cfg)
 		end
 	end)
 
-	local element = { value = value, row = row }
 	function element:Set(v)
 		value = v
+		element.value = value
 		btnText.Text = tostring(v)
 	end
 	function element:Close()
@@ -432,7 +449,7 @@ local function makeButton(parent, cfg)
 	local accent = cfg.Color or P.cyan
 	local btn = create("TextButton", {
 		Name = "Btn_" .. tostring(cfg.Id or cfg.Title or "action"),
-		Size = UDim2.new(1, 0, 0, 36),
+		Size = UDim2.new(1, 0, 0, TOUCH and 42 or 36),
 		BackgroundColor3 = accent,
 		BorderSizePixel = 0,
 		Text = "",
