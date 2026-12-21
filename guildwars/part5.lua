@@ -433,11 +433,11 @@ local function aimPointFor(char, root, head, partName)
 	return root.Position + Vector3.new(0, 0.4, 0)
 end
 
-local aimState = { model = nil, name = nil, point = nil, px = nil, look = nil }
+local aimState = { model = nil, name = nil, point = nil, px = nil, yaw = nil, pitch = nil }
 local aimScan = { field = 0, wall = 0, hold = true, seen = 0 }
 
 local function clearAimState()
-	aimState.model, aimState.name, aimState.point, aimState.px, aimState.look = nil, nil, nil, nil, nil
+	aimState.model, aimState.name, aimState.point, aimState.px, aimState.yaw, aimState.pitch = nil, nil, nil, nil, nil, nil
 end
 
 -- Bewegungs-Schätzung pro Modell (bleibt über Ziel-Listen-Refresh erhalten)
@@ -590,6 +590,30 @@ local function ensureAimCamera(cam)
 end
 
 local AIM_DEADZONE = 1.5
+local AIM_MAX_PITCH = math.rad(85)
+
+-- Richtung in Gieren (Yaw) und Nicken (Pitch) umrechnen. Roll gibt es nicht,
+-- der Horizont bleibt also immer waagerecht und die Kamera kann nicht kippen.
+local function aimAngles(dir, keepYaw)
+	local flat = math.sqrt(dir.X * dir.X + dir.Z * dir.Z)
+	local pitch = math.atan2(dir.Y, flat)
+	if pitch > AIM_MAX_PITCH then
+		pitch = AIM_MAX_PITCH
+	elseif pitch < -AIM_MAX_PITCH then
+		pitch = -AIM_MAX_PITCH
+	end
+	-- Fast senkrecht: Yaw ist dort nicht eindeutig, also bisherige Richtung behalten.
+	local yaw = keepYaw or 0
+	if flat > 0.0001 then
+		yaw = math.atan2(-dir.X, -dir.Z)
+	end
+	return yaw, pitch
+end
+
+-- Kamera-CFrame nur aus Position, Yaw und Pitch bauen (Aufwaerts immer Welt-Oben).
+local function aimCameraCFrame(camPos, yaw, pitch)
+	return CFrame.new(camPos) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)
+end
 
 local function stepAimbot(dt)
 	local camState = Astro.scanCamera()
@@ -653,7 +677,8 @@ local function stepAimbot(dt)
 	aimState.point = point
 	aimState.px = px
 	if switched then
-		aimState.look = nil
+		aimState.yaw = nil
+		aimState.pitch = nil
 	end
 	ensureAimCamera(cam)
 
@@ -664,37 +689,33 @@ local function stepAimbot(dt)
 	local camCF = cam.CFrame
 	local camPos = camCF.Position
 	local toPoint = point - camPos
-	if toPoint.Magnitude < 0.5 then
+	local distance = toPoint.Magnitude
+	if distance < 0.5 then
 		return
 	end
-	local smooth = math.clamp(State.aimSmooth, 0.05, 0.98)
+	-- Eigener Blickverlauf (Yaw/Pitch): funktioniert auch, wenn das Spiel die
+	-- Kamera jede Frame zuruecksetzt. Start ist die aktuelle Blickrichtung.
+	local yaw, pitch = aimState.yaw, aimState.pitch
+	if yaw == nil or pitch == nil then
+		yaw, pitch = aimAngles(camCF.LookVector, 0)
+	end
+	local goalYaw, goalPitch = aimAngles(toPoint / distance, yaw)
+	local smooth = math.clamp(tonumber(State.aimSmooth) or 0.18, 0.05, 0.98)
 	local speed = 1 - smooth
 	local frames = math.clamp(dt, 0.001, 0.1) * 60
 	local alpha = 1 - (1 - speed) ^ frames
-	-- Eigener Blickverlauf: funktioniert auch, wenn das Spiel die Kamera
-	-- jede Frame zuruecksetzt (Scriptable-Kameras).
-	local curLook = aimState.look or camCF.LookVector
-	local newLook = curLook:Lerp(toPoint.Unit, alpha)
-	if newLook.Magnitude < 0.001 then
-		return
-	end
-	newLook = newLook.Unit
-	local up = camCF.UpVector
+	-- Kuerzester Winkelweg fuer den Yaw: kein Dreher ueber die falsche Seite.
+	local dYaw = math.atan2(math.sin(goalYaw - yaw), math.cos(goalYaw - yaw))
+	yaw = yaw + dYaw * alpha
+	pitch = pitch + (goalPitch - pitch) * alpha
+	yaw = math.atan2(math.sin(yaw), math.cos(yaw))
+	pitch = math.clamp(pitch, -AIM_MAX_PITCH, AIM_MAX_PITCH)
 	local okCam, errCam = pcall(function()
-		local cf = nil
-		if up then
-			local okL, res = pcall(CFrame.lookAt, camPos, camPos + newLook, up)
-			if okL and res then
-				cf = res
-			end
-		end
-		if not cf then
-			cf = CFrame.lookAt(camPos, camPos + newLook)
-		end
-		cam.CFrame = cf
+		cam.CFrame = aimCameraCFrame(camPos, yaw, pitch)
 	end)
 	if okCam then
-		aimState.look = newLook
+		aimState.yaw = yaw
+		aimState.pitch = pitch
 	else
 		noteError("Kamera", errCam)
 	end
