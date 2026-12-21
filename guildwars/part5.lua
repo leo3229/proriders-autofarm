@@ -396,25 +396,8 @@ end
 
 -- Fadenkreuz ----------------------------------------------------------------
 
--- FOV-Radius in Pixeln: 600 = halbe Bildschirm-Diagonale (ganzer Bildschirm)
-function Astro.fovPixels(viewport)
-	local size = viewport or camera.vp
-	local w, h = tonumber(size and size.X) or 1280, tonumber(size and size.Y) or 720
-	return math.sqrt(w * w + h * h) * 0.5 * (math.clamp(tonumber(State.aimFov) or 600, 30, 600) / 600)
-end
-
--- Bildschirm-Zuordnung: Viewport-Pixel -> GUI-Raum (korrigiert GUI-Inset/Versatz)
-local espAnchor = create("Frame", { Name = "Anchor", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0 }, Astro.espGui)
-function Astro.espMap(viewport)
-	local ok, ap, as = pcall(function()
-		return espAnchor.AbsolutePosition, espAnchor.AbsoluteSize
-	end)
-	local w, h = tonumber(viewport and viewport.X) or 0, tonumber(viewport and viewport.Y) or 0
-	if ok and typeof(ap) == "Vector2" and typeof(as) == "Vector2" and as.X > 0 and as.Y > 0 and w > 0 and h > 0 and (ap.X ~= 0 or ap.Y ~= 0 or as.X ~= w or as.Y ~= h) then
-		return ap.X, ap.Y, as.X / w, as.Y / h
-	end
-	return 0, 0, 1, 1
-end
+-- FOV-Radius (fovPixels), Bildschirm-Zuordnung (espMap, screenSize, aimCenter)
+-- stehen in Teil 6 (ESP) und werden hier erst im Frame-Loop aufgerufen.
 
 local fovRing = create("Frame", { Name = "FovRing", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(0, 0), BackgroundTransparency = 1, Visible = false, ZIndex = 7 }, Astro.espGui)
 corner(fovRing, 999)
@@ -450,11 +433,11 @@ local function aimPointFor(char, root, head, partName)
 	return root.Position + Vector3.new(0, 0.4, 0)
 end
 
-local aimState = { model = nil, name = nil, point = nil, px = nil, yaw = nil, pitch = nil }
+local aimState = { model = nil, name = nil, point = nil, px = nil, look = nil }
 local aimScan = { field = 0, wall = 0, hold = true, seen = 0 }
 
 local function clearAimState()
-	aimState.model, aimState.name, aimState.point, aimState.px, aimState.yaw, aimState.pitch = nil, nil, nil, nil, nil, nil
+	aimState.model, aimState.name, aimState.point, aimState.px, aimState.look = nil, nil, nil, nil, nil
 end
 
 -- Bewegungs-Schätzung pro Modell (bleibt über Ziel-Listen-Refresh erhalten)
@@ -495,7 +478,7 @@ local function trackVelocity(target, point, dt)
 end
 
 local function findAimTarget(cam, viewport, dt)
-	local centerX, centerY = viewport.X * 0.5, viewport.Y * 0.5
+	local centerX, centerY = Astro.aimCenter(viewport)
 	local fovPx = Astro.fovPixels(viewport)
 	local camPos = cam.CFrame.Position
 	local lead = tonumber(State.aimPredict) or 0
@@ -607,30 +590,6 @@ local function ensureAimCamera(cam)
 end
 
 local AIM_DEADZONE = 1.5
-local AIM_MAX_PITCH = math.rad(85)
-
--- Richtung in Gieren (Yaw) und Nicken (Pitch) umrechnen. Roll gibt es nicht,
--- der Horizont bleibt also immer waagerecht und die Kamera kann nicht kippen.
-local function aimAngles(dir, keepYaw)
-	local flat = math.sqrt(dir.X * dir.X + dir.Z * dir.Z)
-	local pitch = math.atan2(dir.Y, flat)
-	if pitch > AIM_MAX_PITCH then
-		pitch = AIM_MAX_PITCH
-	elseif pitch < -AIM_MAX_PITCH then
-		pitch = -AIM_MAX_PITCH
-	end
-	-- Fast senkrecht: Yaw ist dort nicht eindeutig, also bisherige Richtung behalten.
-	local yaw = keepYaw or 0
-	if flat > 0.0001 then
-		yaw = math.atan2(-dir.X, -dir.Z)
-	end
-	return yaw, pitch
-end
-
--- Kamera-CFrame nur aus Position, Yaw und Pitch bauen (Aufwaerts immer Welt-Oben).
-local function aimCameraCFrame(camPos, yaw, pitch)
-	return CFrame.new(camPos) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)
-end
 
 local function stepAimbot(dt)
 	local camState = Astro.scanCamera()
@@ -647,7 +606,8 @@ local function stepAimbot(dt)
 		viewport = camState.vp
 	end
 	local ox, oy, mx, my = Astro.espMap(viewport)
-	local cx, cy = math.floor(viewport.X * 0.5 * mx + ox + 0.5), math.floor(viewport.Y * 0.5 * my + oy + 0.5)
+	local midX, midY = Astro.aimCenter(viewport)
+	local cx, cy = math.floor(midX * mx + ox + 0.5), math.floor(midY * my + oy + 0.5)
 
 	paintAimUi()
 	local showCircle = State.aimOn and State.aimCircle
@@ -693,8 +653,7 @@ local function stepAimbot(dt)
 	aimState.point = point
 	aimState.px = px
 	if switched then
-		aimState.yaw = nil
-		aimState.pitch = nil
+		aimState.look = nil
 	end
 	ensureAimCamera(cam)
 
@@ -705,33 +664,37 @@ local function stepAimbot(dt)
 	local camCF = cam.CFrame
 	local camPos = camCF.Position
 	local toPoint = point - camPos
-	local distance = toPoint.Magnitude
-	if distance < 0.5 then
+	if toPoint.Magnitude < 0.5 then
 		return
 	end
-	-- Eigener Blickverlauf (Yaw/Pitch): funktioniert auch, wenn das Spiel die
-	-- Kamera jede Frame zuruecksetzt. Start ist die aktuelle Blickrichtung.
-	local yaw, pitch = aimState.yaw, aimState.pitch
-	if yaw == nil or pitch == nil then
-		yaw, pitch = aimAngles(camCF.LookVector, 0)
-	end
-	local goalYaw, goalPitch = aimAngles(toPoint / distance, yaw)
-	local smooth = math.clamp(tonumber(State.aimSmooth) or 0.18, 0.05, 0.98)
+	local smooth = math.clamp(State.aimSmooth, 0.05, 0.98)
 	local speed = 1 - smooth
 	local frames = math.clamp(dt, 0.001, 0.1) * 60
 	local alpha = 1 - (1 - speed) ^ frames
-	-- Kuerzester Winkelweg fuer den Yaw: kein Dreher ueber die falsche Seite.
-	local dYaw = math.atan2(math.sin(goalYaw - yaw), math.cos(goalYaw - yaw))
-	yaw = yaw + dYaw * alpha
-	pitch = pitch + (goalPitch - pitch) * alpha
-	yaw = math.atan2(math.sin(yaw), math.cos(yaw))
-	pitch = math.clamp(pitch, -AIM_MAX_PITCH, AIM_MAX_PITCH)
+	-- Eigener Blickverlauf: funktioniert auch, wenn das Spiel die Kamera
+	-- jede Frame zuruecksetzt (Scriptable-Kameras).
+	local curLook = aimState.look or camCF.LookVector
+	local newLook = curLook:Lerp(toPoint.Unit, alpha)
+	if newLook.Magnitude < 0.001 then
+		return
+	end
+	newLook = newLook.Unit
+	local up = camCF.UpVector
 	local okCam, errCam = pcall(function()
-		cam.CFrame = aimCameraCFrame(camPos, yaw, pitch)
+		local cf = nil
+		if up then
+			local okL, res = pcall(CFrame.lookAt, camPos, camPos + newLook, up)
+			if okL and res then
+				cf = res
+			end
+		end
+		if not cf then
+			cf = CFrame.lookAt(camPos, camPos + newLook)
+		end
+		cam.CFrame = cf
 	end)
 	if okCam then
-		aimState.yaw = yaw
-		aimState.pitch = pitch
+		aimState.look = newLook
 	else
 		noteError("Kamera", errCam)
 	end
