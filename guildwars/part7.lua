@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v8.1 · Teil 7/7 · Char-Suche, Spieler-Events, Status, Start, Ende
+--  ASTRO HUB · v8.2 · Teil 7/7 · Char-Suche, Textkarten, Spieler-Events, Status, Start, Ende
 -- ============================================================================
 
 -- Charakter-Modelle im Workspace finden, auch wenn player.Character (noch) leer
@@ -45,7 +45,19 @@ local function modelIsPlayer(model, player)
 	return hum ~= nil and attrOwnedBy(hum, player)
 end
 
--- Alle Humanoid-Modelle (Workspace-Kinder + 1 Ordner-Ebene), max. 4x pro Sekunde
+-- Alle Humanoid-Modelle (Workspace-Kinder + bis zu 2 Ordner-Ebenen), max. 4x pro Sekunde
+local function collectHumanoids(parent, depth, list)
+	for _, inst in ipairs(parent:GetChildren()) do
+		if inst:IsA("Model") then
+			if inst:FindFirstChildOfClass("Humanoid") then
+				list[#list + 1] = inst
+			end
+		elseif depth > 0 and (inst:IsA("Folder") or inst:IsA("Model")) then
+			collectHumanoids(inst, depth - 1, list)
+		end
+	end
+end
+
 local function humanoidModels()
 	local now = os.clock()
 	if scanModels ~= nil and now - scanAt < 0.25 then
@@ -53,19 +65,7 @@ local function humanoidModels()
 	end
 	scanAt = now
 	local list = {}
-	for _, inst in ipairs(Workspace:GetChildren()) do
-		if inst:IsA("Model") then
-			if inst:FindFirstChildOfClass("Humanoid") then
-				list[#list + 1] = inst
-			end
-		elseif inst:IsA("Folder") then
-			for _, child in ipairs(inst:GetChildren()) do
-				if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
-					list[#list + 1] = child
-				end
-			end
-		end
-	end
+	collectHumanoids(Workspace, 2, list)
 	scanModels = list
 	return list
 end
@@ -191,6 +191,208 @@ local playerRemovingConn = Players.PlayerRemoving:Connect(function(player)
 	end
 end)
 
+-- Textkarte (hier registriert, haelt Teil 4 klein) -------------------------------
+
+local function makeParagraph(parent, cfg)
+	local row = create("Frame", {
+		Name = "Paragraph",
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundColor3 = P.row,
+		BorderSizePixel = 0,
+	}, parent)
+	corner(row, "row")
+	local rowStroke = stroke(row, P.rowLine, 1, 0.6)
+	create("UIPadding", {
+		PaddingTop = UDim.new(0, 9),
+		PaddingBottom = UDim.new(0, 9),
+		PaddingLeft = UDim.new(0, 13),
+		PaddingRight = UDim.new(0, 13),
+	}, row)
+
+	local title, desc, image, imageStroke = nil, nil, nil, nil
+	local reserve = cfg.Badge and 74 or 0
+	if cfg.Image then
+		local imageSize = cfg.ImageSize or 42
+		create("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			Padding = UDim.new(0, 11),
+		}, row)
+		image = create("ImageLabel", {
+			Size = UDim2.fromOffset(imageSize, imageSize),
+			BackgroundTransparency = 1,
+			Image = cfg.Image,
+			ScaleType = Enum.ScaleType.Crop,
+			LayoutOrder = 1,
+		}, row)
+		corner(image, "small")
+		imageStroke = stroke(image, P.cyan, 1, 0.6)
+		local col = create("Frame", {
+			Size = UDim2.new(1, -(imageSize + 11), 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundTransparency = 1,
+			LayoutOrder = 2,
+		}, row)
+		create("UIListLayout", {
+			FillDirection = Enum.FillDirection.Vertical,
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			Padding = UDim.new(0, 2),
+		}, col)
+		title = label(col, { Size = UDim2.new(1, -reserve, 0, 18), Text = cfg.Title or "", TextSize = 13, Font = Enum.Font.GothamBold, LayoutOrder = 1 })
+		desc = label(col, { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Text = cfg.Desc or "", TextSize = 11, TextColor3 = P.dim, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, LayoutOrder = 2 })
+	else
+		create("UIListLayout", {
+			FillDirection = Enum.FillDirection.Vertical,
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			Padding = UDim.new(0, 3),
+		}, row)
+		title = label(row, { Size = UDim2.new(1, -reserve, 0, 18), Text = cfg.Title or "", TextSize = 13, Font = Enum.Font.GothamBold, LayoutOrder = 1 })
+		desc = label(row, { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Text = cfg.Desc or "", TextSize = 11, TextColor3 = P.dim, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, LayoutOrder = 2 })
+	end
+	local badge, badgeLabel = nil, nil
+	if cfg.Badge then
+		badge = create("Frame", {
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, 0, 0, 1),
+			Size = UDim2.fromOffset(64, 18),
+			BackgroundColor3 = P.cyan,
+			BackgroundTransparency = 0.86,
+			BorderSizePixel = 0,
+			ZIndex = 3,
+		}, row)
+		corner(badge, "pill")
+		badgeLabel = label(badge, {
+			Size = UDim2.fromScale(1, 1),
+			Text = tostring(cfg.Badge),
+			TextSize = 9,
+			Font = Enum.Font.GothamBold,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			ZIndex = 4,
+		})
+	end
+
+	themeBind(function()
+		local pal = Astro.PALETTE
+		row.BackgroundColor3 = pal.row
+		rowStroke.Color = pal.rowLine
+		title.TextColor3 = pal.text
+		desc.TextColor3 = pal.dim
+		if imageStroke then
+			imageStroke.Color = pal.cyan
+		end
+		if badge then
+			local c = pal[cfg.BadgeRole or "cyan"] or pal.cyan
+			badge.BackgroundColor3 = c
+			badgeLabel.TextColor3 = c
+		end
+	end)
+
+	local element = { row = row }
+	function element:SetDesc(text)
+		desc.Text = tostring(text or "")
+	end
+	function element:SetTitle(text)
+		title.Text = tostring(text or "")
+	end
+	return element
+end
+
+-- Kachel-Reihe (Dashboard) – hier registriert, haelt Teil 5 klein --------------
+
+local function makeTiles(parent, cfg)
+	local items = cfg.Items or {}
+	local n = math.max(1, #items)
+	local row = create("Frame", {
+		Name = "Tiles",
+		Size = UDim2.new(1, 0, 0, 76),
+		BackgroundTransparency = 1,
+	}, parent)
+	create("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal,
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Padding = UDim.new(0, 8),
+	}, row)
+	local vals = {}
+	for i, item in ipairs(items) do
+		local card = create("Frame", {
+			Name = "Tile_" .. tostring(item.Title),
+			Size = UDim2.new(1 / n, -8 * (n - 1) / n, 1, 0),
+			BackgroundColor3 = P.row,
+			BorderSizePixel = 0,
+			LayoutOrder = i,
+		}, row)
+		corner(card, "row")
+		local cardStroke = stroke(card, P.rowLine, 1, 0.6)
+		local accentRole = item.Role or "cyan"
+		local accent = create("Frame", {
+			Name = "Accent",
+			Position = UDim2.fromOffset(0, 12),
+			Size = UDim2.fromOffset(3, 52),
+			BackgroundColor3 = P[accentRole] or P.cyan,
+			BorderSizePixel = 0,
+		}, card)
+		corner(accent, 999)
+		local cap = label(card, {
+			Position = UDim2.fromOffset(14, 10),
+			Size = UDim2.new(1, -44, 0, 12),
+			Text = string.upper(tostring(item.Title or "")),
+			TextSize = 9,
+			TextColor3 = P.dim,
+			Font = Enum.Font.Code,
+		})
+		vals[i] = label(card, {
+			Position = UDim2.fromOffset(14, 23),
+			Size = UDim2.new(1, -24, 0, 30),
+			Text = tostring(item.Value or "–"),
+			TextSize = 24,
+			Font = Enum.Font.GothamBold,
+			TextColor3 = P.text,
+		})
+		local sub = label(card, {
+			Position = UDim2.fromOffset(14, 54),
+			Size = UDim2.new(1, -22, 0, 12),
+			Text = tostring(item.Sub or ""),
+			TextSize = 9,
+			TextColor3 = P.dim,
+		})
+		local glyph = label(card, {
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -12, 0, 7),
+			Size = UDim2.fromOffset(24, 18),
+			Text = tostring(item.Glyph or ""),
+			TextSize = 14,
+			TextColor3 = P[accentRole] or P.cyan,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			TextTransparency = 0.3,
+		})
+		themeBind(function()
+			local pal = Astro.PALETTE
+			card.BackgroundColor3 = pal.row
+			cardStroke.Color = pal.rowLine
+			accent.BackgroundColor3 = pal[accentRole] or pal.cyan
+			cap.TextColor3 = pal.dim
+			vals[i].TextColor3 = pal.text
+			sub.TextColor3 = pal.dim
+			glyph.TextColor3 = pal[accentRole] or pal.cyan
+		end)
+	end
+	local element = { row = row }
+	function element:SetValue(index, text)
+		local val = vals[index]
+		text = tostring(text)
+		if val and val.Text ~= text then
+			val.Text = text
+		end
+	end
+	return element
+end
+
+ui.atoms.tiles = makeTiles
+
+ui.atoms.paragraph = makeParagraph
+
 -- Status & Diagnose -------------------------------------------------------------
 
 -- Text für die "Server"-Karte im Main-Tab: alle Zahlen live aus derselben Quelle
@@ -242,7 +444,7 @@ task.spawn(function()
 		local aimText = "AUS"
 		if State.aimOn then
 			if aimScan.hold then
-				aimText = "AN (" .. aimScan.field .. " Feld, " .. aimScan.wall .. " Wand)"
+				aimText = "AN (" .. aimScan.seen .. " geprüft, " .. aimScan.field .. " Feld, " .. aimScan.wall .. " Wand)"
 			else
 				aimText = "AN · halten"
 			end
@@ -280,6 +482,10 @@ task.spawn(function()
 			dead = targetStats.dead,
 			nochar = targetStats.nochar,
 			targets = visibleEnemies,
+			scanned = aimScan.seen,
+			field = aimScan.field,
+			blocked = aimScan.wall,
+			aimWall = State.aimWall and true or false,
 			aimTarget = if hasAim then aimState.name else nil,
 			aimPx = if hasAim then aimState.px else nil,
 			fps = fps,
