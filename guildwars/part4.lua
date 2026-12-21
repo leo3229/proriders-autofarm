@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v8.1 · Teil 4/7 · Tabs (Main, Aimbot, ESP, Design, Optionen)
+--  ASTRO HUB · v8.2 · Teil 4/7 · Tabs (Main, Aimbot, ESP, Design, Optionen)
 -- ============================================================================
 
 local refs = Astro.uiRefs
@@ -65,115 +65,55 @@ local function resetSettings()
 	Astro.applyTheme(DEFAULTS.theme)
 end
 
--- Textkarte (hier registriert, haelt Teil 2 klein) -------------------------------
-
-local function makeParagraph(parent, cfg)
-	local row = create("Frame", {
-		Name = "Paragraph",
-		Size = UDim2.new(1, 0, 0, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
+-- Live-Spielerzahl im Kopf (einmal gebaut, aktualisiert sich mit jedem Status)
+local function ensureLivePill()
+	if Astro.livePill then
+		return Astro.livePill
+	end
+	local mainWin = Astro.ui.root and Astro.ui.root:FindFirstChild("Main")
+	local header = mainWin and mainWin:FindFirstChild("Header")
+	if not header then
+		return nil
+	end
+	local pill = create("Frame", {
+		Name = "LivePill",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -152, 0.5, 0),
+		Size = UDim2.fromOffset(86, 22),
 		BackgroundColor3 = P.row,
 		BorderSizePixel = 0,
-	}, parent)
-	corner(row, "row")
-	local rowStroke = stroke(row, P.rowLine, 1, 0.6)
-	create("UIPadding", {
-		PaddingTop = UDim.new(0, 9),
-		PaddingBottom = UDim.new(0, 9),
-		PaddingLeft = UDim.new(0, 13),
-		PaddingRight = UDim.new(0, 13),
-	}, row)
-
-	local title, desc, image, imageStroke = nil, nil, nil, nil
-	local reserve = cfg.Badge and 74 or 0
-	if cfg.Image then
-		local imageSize = cfg.ImageSize or 42
-		create("UIListLayout", {
-			FillDirection = Enum.FillDirection.Horizontal,
-			SortOrder = Enum.SortOrder.LayoutOrder,
-			VerticalAlignment = Enum.VerticalAlignment.Center,
-			Padding = UDim.new(0, 11),
-		}, row)
-		image = create("ImageLabel", {
-			Size = UDim2.fromOffset(imageSize, imageSize),
-			BackgroundTransparency = 1,
-			Image = cfg.Image,
-			ScaleType = Enum.ScaleType.Crop,
-			LayoutOrder = 1,
-		}, row)
-		corner(image, "small")
-		imageStroke = stroke(image, P.cyan, 1, 0.6)
-		local col = create("Frame", {
-			Size = UDim2.new(1, -(imageSize + 11), 0, 0),
-			AutomaticSize = Enum.AutomaticSize.Y,
-			BackgroundTransparency = 1,
-			LayoutOrder = 2,
-		}, row)
-		create("UIListLayout", {
-			FillDirection = Enum.FillDirection.Vertical,
-			SortOrder = Enum.SortOrder.LayoutOrder,
-			Padding = UDim.new(0, 2),
-		}, col)
-		title = label(col, { Size = UDim2.new(1, -reserve, 0, 18), Text = cfg.Title or "", TextSize = 13, Font = Enum.Font.GothamBold, LayoutOrder = 1 })
-		desc = label(col, { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Text = cfg.Desc or "", TextSize = 11, TextColor3 = P.dim, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, LayoutOrder = 2 })
-	else
-		create("UIListLayout", {
-			FillDirection = Enum.FillDirection.Vertical,
-			SortOrder = Enum.SortOrder.LayoutOrder,
-			Padding = UDim.new(0, 3),
-		}, row)
-		title = label(row, { Size = UDim2.new(1, -reserve, 0, 18), Text = cfg.Title or "", TextSize = 13, Font = Enum.Font.GothamBold, LayoutOrder = 1 })
-		desc = label(row, { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Text = cfg.Desc or "", TextSize = 11, TextColor3 = P.dim, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, LayoutOrder = 2 })
-	end
-	local badge, badgeLabel = nil, nil
-	if cfg.Badge then
-		badge = create("Frame", {
-			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, 0, 0, 1),
-			Size = UDim2.fromOffset(64, 18),
-			BackgroundColor3 = P.cyan,
-			BackgroundTransparency = 0.86,
-			BorderSizePixel = 0,
-			ZIndex = 3,
-		}, row)
-		corner(badge, "pill")
-		badgeLabel = label(badge, {
-			Size = UDim2.fromScale(1, 1),
-			Text = tostring(cfg.Badge),
-			TextSize = 9,
-			Font = Enum.Font.GothamBold,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			ZIndex = 4,
-		})
-	end
-
+		ZIndex = 6,
+	}, header)
+	corner(pill, "pill")
+	local pillStroke = stroke(pill, P.rowLine, 1, 0.5)
+	local dot = create("Frame", {
+		Name = "Dot",
+		Size = UDim2.fromOffset(6, 6),
+		Position = UDim2.new(0, 9, 0.5, -3),
+		BackgroundColor3 = P.green,
+		BorderSizePixel = 0,
+		ZIndex = 7,
+	}, pill)
+	corner(dot, 999)
+	local text = label(pill, {
+		Position = UDim2.fromOffset(20, 0),
+		Size = UDim2.new(1, -26, 1, 0),
+		Text = "–/– LIVE",
+		Font = Enum.Font.Code,
+		TextSize = 9,
+		TextColor3 = P.text,
+		ZIndex = 7,
+	})
 	themeBind(function()
 		local pal = Astro.PALETTE
-		row.BackgroundColor3 = pal.row
-		rowStroke.Color = pal.rowLine
-		title.TextColor3 = pal.text
-		desc.TextColor3 = pal.dim
-		if imageStroke then
-			imageStroke.Color = pal.cyan
-		end
-		if badge then
-			local c = pal[cfg.BadgeRole or "cyan"] or pal.cyan
-			badge.BackgroundColor3 = c
-			badgeLabel.TextColor3 = c
-		end
+		pill.BackgroundColor3 = pal.row
+		pillStroke.Color = pal.rowLine
+		dot.BackgroundColor3 = pal.green
+		text.TextColor3 = pal.text
 	end)
-
-	local element = { row = row }
-	function element:SetDesc(text)
-		desc.Text = tostring(text or "")
-	end
-	function element:SetTitle(text)
-		title.Text = tostring(text or "")
-	end
-	return element
+	Astro.livePill = { pill = pill, text = text }
+	return Astro.livePill
 end
-
-ui.atoms.paragraph = makeParagraph
 
 -- Tab: Main ------------------------------------------------------------------------
 
@@ -188,6 +128,7 @@ local function buildMain(tab)
 			tab:Banner(logo)
 		end)
 	end
+	local livePill = ensureLivePill()
 
 	local displayName = lp.DisplayName
 	if type(displayName) ~= "string" or displayName == "" then
@@ -226,20 +167,24 @@ local function buildMain(tab)
 	})
 	local tiles = dash:Tiles({
 		Items = {
-			{ Title = "FPS", Value = "–", Role = "green" },
-			{ Title = "Spieler", Value = "–", Role = "cyan" },
-			{ Title = "ESP-Ziele", Value = "–", Role = "violet" },
+			{ Title = "FPS", Value = "–", Role = "green", Sub = "Bilder pro Sekunde", Glyph = "◈" },
+			{ Title = "Spieler", Value = "–", Role = "cyan", Sub = "erfasst / andere", Glyph = "◎" },
+			{ Title = "ESP-Ziele", Value = "–", Role = "violet", Sub = "auf dem Schirm", Glyph = "◉" },
 		},
 	})
 
 	local live = tab:Section({
 		Title = "Live-Status",
-		Desc = "Ziel, Kamera und Leistung",
+		Desc = "Aimbot-Scan, Ziel und Leistung",
 		Opened = true,
 	})
 	local liveAim = live:Paragraph({
 		Title = "Aktives Ziel",
 		Desc = "Kein Ziel im Sichtfeld",
+	})
+	local liveScan = live:Paragraph({
+		Title = "Aimbot-Scan",
+		Desc = "Alle erfassten Spieler werden jede Frame geprüft · FOV 360 px · Sichtlinie AN",
 	})
 	local livePerf = live:Paragraph({
 		Title = "Leistung",
@@ -252,6 +197,12 @@ local function buildMain(tab)
 		if Astro.serverPara and Astro.serverText then
 			Astro.serverPara:SetDesc(Astro.serverText(stats))
 		end
+		if livePill then
+			local liveText = tostring(stats.tracked or "–") .. "/" .. tostring(stats.total or "–") .. " LIVE"
+			if livePill.text.Text ~= liveText then
+				livePill.text.Text = liveText
+			end
+		end
 		local aimText = "Kein Ziel im Sichtfeld"
 		if stats.aimTarget and stats.aimTarget ~= "" then
 			aimText = stats.aimTarget
@@ -260,7 +211,15 @@ local function buildMain(tab)
 			end
 		end
 		liveAim:SetDesc(aimText)
-		livePerf:SetDesc("FPS: " .. tostring(stats.fps or "–") .. "  ·  Aimbot: " .. (stats.aimOn and "AN" or "AUS") .. "  ·  ESP: " .. (stats.espOn and "AN" or "AUS") .. "  ·  Kamera: " .. tostring(stats.camera or "–"))
+		liveScan:SetDesc(string.format(
+			"%s/%s Spieler geprüft  ·  %s im Feld  ·  %s an Wand  ·  Sichtlinie %s",
+			tostring(stats.scanned or "–"),
+			tostring(stats.tracked or "–"),
+			tostring(stats.field or "–"),
+			tostring(stats.blocked or "–"),
+			stats.aimWall and "AN" or "AUS"
+		))
+		livePerf:SetDesc("FPS: " .. tostring(stats.fps or "–") .. "  ·  Kamera: " .. tostring(stats.camera or "–") .. "  ·  Aimbot: " .. (stats.aimOn and "AN" or "AUS") .. "  ·  ESP: " .. (stats.espOn and "AN" or "AUS"))
 	end)
 
 	local quick = tab:Section({
@@ -300,7 +259,7 @@ local function buildAimbot(tab)
 
 	local s2 = tab:Section({
 		Title = "Ziel-Suche",
-		Desc = "FOV in Pixeln bei 720p · Glättung 0.05 = sehr schnell, 1 = langsam · Vorhalt = Vorhersage",
+		Desc = "FOV-Radius in Pixeln bei 720p · Glättung 0.05 = sehr schnell, 1 = langsam · Vorhalt = Vorhersage",
 		Opened = true,
 	})
 	addSlider(s2, "Sichtfeld (FOV)", "aimFov", 30, 600, 5)
@@ -314,7 +273,7 @@ local function buildAimbot(tab)
 		Opened = true,
 	})
 	addToggle(s3, "Nur Gegner (Team-Prüfung)", "Standardmäßig aus", "aimTeam")
-	addToggle(s3, "Sichtlinie prüfen (Wand-Check)", nil, "aimWall")
+	addToggle(s3, "Sichtlinie prüfen (Wand-Check)", "Glas, Fahrzeuge und Deko blockieren nicht", "aimWall")
 
 	local s4 = tab:Section({
 		Title = "Info",
@@ -322,7 +281,7 @@ local function buildAimbot(tab)
 	})
 	s4:Paragraph({
 		Title = "So zielt der Aimbot",
-		Desc = "Er scannt jede Frame die aktuelle Kamera (Custom, Scriptable, Fixed oder Track) und sucht den Spieler, der dem Fadenkreuz am nächsten ist. Bewegung wird gemessen und per Vorhalt eingerechnet. Das gewählte Ziel bleibt stabil, die Kamera zieht weich dorthin – mit erhaltenem Roll. Der Aimbot ändert nur die Kamera.",
+		Desc = "Er prüft jede Frame alle erfassten Spieler (auch ohne player.Character) und sucht den, der dem Fadenkreuz am nächsten ist. Die Sichtlinie startet am eigenen Kopf und ignoriert Glas, Deko, Fahrzeuge und nicht kollidierende Teile. Bewegung wird gemessen und per Vorhalt eingerechnet. Das gewählte Ziel bleibt stabil, die Kamera zieht weich dorthin – mit erhaltenem Roll. Der Aimbot ändert nur die Kamera.",
 	})
 end
 
@@ -355,8 +314,8 @@ local function buildEsp(tab)
 		Opened = true,
 	})
 	s3:Paragraph({
-		Title = "Kamera-Scan & 8-Punkt-Box",
-		Desc = "Das ESP scannt die Kamera jede Frame und projiziert 8 Punkte der Spieler-Hülle. Dadurch sitzt die Box auch bei Kamera-Roll, Zoom und jeder Kamera-Art genau auf dem Spieler – ohne Verzögerung. Ecken, Rahmen, Kopf-Punkt, Lebensbalken, Name, Distanz und Linie folgen direkt.",
+		Title = "Körperteil-Box",
+		Desc = "Die Box entsteht aus allen Körperteilen des Spielers (ohne Accessoires und Waffen): Jedes Teil wird mit seinen 8 Ecken auf den Bildschirm projiziert. Dadurch sitzt die Box bei jeder Drehung, Kamera-Roll und jedem Zoom exakt auf dem Spieler – ohne Verzögerung. Ecken, Rahmen, Kopf-Punkt, Lebensbalken, Name, Distanz und Linie folgen direkt.",
 	})
 end
 
@@ -599,7 +558,7 @@ local function buildSettings(tab)
 	})
 	s4:Paragraph({
 		Title = "Astro Hub v" .. CONFIG.Version,
-		Desc = "Eigenes UI ohne externe Bibliothek · 4 Designs · Kamera-Scan · Aimbot für jede Kamera und jedes Gerät · 8-Punkt-ESP mit Ecken, Kopf-Punkt und Lebensbalken.",
+		Desc = "Eigenes UI ohne externe Bibliothek · 4 Designs · Kamera-Scan · Aimbot für jede Kamera und jedes Gerät · Körperteil-ESP mit Ecken, Kopf-Punkt und Lebensbalken.",
 	})
 end
 
