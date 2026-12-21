@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v8.2 · GUILD WARS
+--  ASTRO HUB · v8.3 · GUILD WARS
 --  Teil 1/7 · Kern, Designs, Kamera-Scan, Overlay (FPS + Toggle)
 -- ============================================================================
 
@@ -30,7 +30,7 @@ local CONFIG = {
 	LogoImage = "",
 	ToggleImage = "",
 	ToggleSize = 56,
-	Version = "8.2",
+	Version = "8.3",
 }
 
 local DEFAULTS = {
@@ -40,7 +40,7 @@ local DEFAULTS = {
 	aimSticky = true,
 	aimCircle = true,
 	aimCross = true,
-	aimFov = 360,
+	aimFov = 600,
 	aimSmooth = 0.18,
 	aimRange = 5000,
 	aimPart = "Kopf",
@@ -271,6 +271,9 @@ local function newScreenGui(name, order)
 	gui.Name = name
 	gui.ResetOnSpawn = false
 	gui.IgnoreGuiInset = true
+	pcall(function()
+		gui.ScreenInsets = Enum.ScreenInsets.None
+	end)
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.DisplayOrder = order
 	local ok = pcall(function()
