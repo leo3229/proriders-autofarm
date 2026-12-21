@@ -9,15 +9,14 @@ local BASES = {
 }
 local PARTS = 7
 
-local MARK_NEW = "ASTRO HUB · v8.4"
-local MARK_OLD = "ASTRO HUB · v8.3"
+local MARK = "ASTRO HUB · v8.4"
 
 local function fetchPart(index)
 	for _, base in ipairs(BASES) do
 		local ok, body = pcall(function()
 			return game:HttpGet(base .. "part" .. index .. ".lua?v=84", true)
 		end)
-		if ok and type(body) == "string" and #body > 100 and (string.find(body, MARK_NEW, 1, true) or string.find(body, MARK_OLD, 1, true)) then
+		if ok and type(body) == "string" and #body > 100 and string.find(body, MARK, 1, true) ~= nil then
 			return body
 		end
 	end
