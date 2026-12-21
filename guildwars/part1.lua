@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v8.0 · GUILD WARS
+--  ASTRO HUB · v8.1 · GUILD WARS
 --  Teil 1/7 · Kern, Designs, Kamera-Scan, Overlay (FPS + Toggle)
 -- ============================================================================
 
@@ -30,7 +30,7 @@ local CONFIG = {
 	LogoImage = "",
 	ToggleImage = "",
 	ToggleSize = 56,
-	Version = "8.0",
+	Version = "8.1",
 }
 
 local DEFAULTS = {
