@@ -8,16 +8,16 @@ local BASES = {
 	"https://cdn.jsdelivr.net/gh/leo3229/proriders-autofarm@main/guildwars/",
 }
 local PARTS = 7
-
-local MARK_NEW = "ASTRO HUB · v8.4"
-local MARK_OLD = "ASTRO HUB · v8.3"
+-- Teile 2, 3, 4 und 7 sind unveraendert seit v8.3 und tragen weiter deren Marker.
+local OLD_TAG = { [2] = "ASTRO HUB · v8.3", [3] = "ASTRO HUB · v8.3", [4] = "ASTRO HUB · v8.3", [7] = "ASTRO HUB · v8.3" }
 
 local function fetchPart(index)
 	for _, base in ipairs(BASES) do
 		local ok, body = pcall(function()
 			return game:HttpGet(base .. "part" .. index .. ".lua?v=84", true)
 		end)
-		if ok and type(body) == "string" and #body > 100 and (string.find(body, MARK_NEW, 1, true) or string.find(body, MARK_OLD, 1, true)) then
+		local good = ok and type(body) == "string" and #body > 100 and (string.find(body, "ASTRO HUB · v8.4", 1, true) ~= nil or (OLD_TAG[index] ~= nil and string.find(body, OLD_TAG[index], 1, true) ~= nil))
+		if good then
 			return body
 		end
 	end
