@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v8.1 · GUILD WARS
+--  ASTRO HUB · v8.2 · GUILD WARS
 --  Teil 1/7 · Kern, Designs, Kamera-Scan, Overlay (FPS + Toggle)
 -- ============================================================================
 
@@ -30,7 +30,7 @@ local CONFIG = {
 	LogoImage = "",
 	ToggleImage = "",
 	ToggleSize = 56,
-	Version = "8.1",
+	Version = "8.2",
 }
 
 local DEFAULTS = {
@@ -40,7 +40,7 @@ local DEFAULTS = {
 	aimSticky = true,
 	aimCircle = true,
 	aimCross = true,
-	aimFov = 220,
+	aimFov = 360,
 	aimSmooth = 0.18,
 	aimRange = 5000,
 	aimPart = "Kopf",
