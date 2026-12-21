@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v6.0 · Teil 5/6 · Logik: Ziele, Aimbot, ESP, Status, Beenden
+--  ASTRO HUB · v6.1 · Teil 5/6 · Logik: Ziele, Aimbot, ESP, Status, Beenden
 -- ============================================================================
 
 local Players = game:GetService("Players")
@@ -129,20 +129,29 @@ end
 local targets = {}
 local targetsAt = 0
 local targetsDirty = true
+local targetStats = { total = 0, force = 0 }
 
 local function refreshTargets()
 	targetsDirty = false
 	targetsAt = os.clock()
 	local list = {}
+	local total, force = 0, 0
 	for _, player in ipairs(Players:GetPlayers()) do
 		if player ~= lp then
+			total += 1
 			local okC, char, hum, root, head = pcall(characterInfo, player)
-			if okC and char and not char:FindFirstChildOfClass("ForceField") then
-				list[#list + 1] = { model = char, player = player, hum = hum, root = root, head = head }
+			if okC and char then
+				if char:FindFirstChildOfClass("ForceField") then
+					force += 1
+				else
+					list[#list + 1] = { model = char, player = player, hum = hum, root = root, head = head }
+				end
 			end
 		end
 	end
 	targets = list
+	targetStats.total = total
+	targetStats.force = force
 end
 
 local function getTargets(force)
@@ -167,21 +176,8 @@ local crossDot = create("Frame", { Name = "CrossDot", AnchorPoint = Vector2.new(
 corner(crossDot, 999)
 stroke(crossDot, Color3.fromRGB(0, 0, 0), 1, 0.35)
 
-local aimRayParams = RaycastParams.new()
-aimRayParams.FilterType = Enum.RaycastFilterType.Exclude
-
-local function hasLineOfSight(camPos, targetPos, targetChar)
-	local ignore = {}
-	if lp.Character then
-		table.insert(ignore, lp.Character)
-	end
-	if targetChar then
-		table.insert(ignore, targetChar)
-	end
-	aimRayParams.FilterDescendantsInstances = ignore
-	local ok, hit = pcall(Workspace.Raycast, Workspace, camPos, targetPos - camPos, aimRayParams)
-	return (not ok) or hit == nil
-end
+-- Wand-Check aus Teil 1 (Strahl vom Kopf, ueberspringt Spieler/NPCs, Glas, Deko)
+local hasLineOfSight = Astro.hasLineOfSight
 
 local function aimPointFor(char, root, head, partName)
 	if partName == "Kopf" then
@@ -205,12 +201,15 @@ local function clearAimState()
 	aimState.model, aimState.name, aimState.point, aimState.px = nil, nil, nil, nil
 end
 
+local aimScan = { field = 0, wall = 0 }
+
 local function findAimTarget(cam, viewport)
 	local centerX, centerY = viewport.X * 0.5, viewport.Y * 0.5
 	local fovPx = State.aimFov * (viewport.Y / 720)
 	local camPos = cam.CFrame.Position
 	local lead = tonumber(State.aimPredict) or 0
 	local bestTarget, bestPoint, bestPx, bestScore = nil, nil, nil, math.huge
+	local inField, blocked = 0, 0
 	for _, target in ipairs(getTargets()) do
 		local okT, errT = pcall(function()
 			if State.aimTeam and isTeammate(target.player) then
@@ -239,6 +238,7 @@ local function findAimTarget(cam, viewport)
 			if px > fovPx then
 				return
 			end
+			inField += 1
 			local score = px + dist * 0.015
 			if target.model == aimState.model then
 				score = score * 0.65 -- Hysterese: aktuelles Ziel halten
@@ -247,6 +247,7 @@ local function findAimTarget(cam, viewport)
 				return
 			end
 			if State.aimWall and not hasLineOfSight(camPos, point, char) then
+				blocked += 1
 				return
 			end
 			bestScore, bestTarget, bestPoint, bestPx = score, target, point, px
@@ -255,6 +256,7 @@ local function findAimTarget(cam, viewport)
 			noteError("Ziel", errT)
 		end
 	end
+	aimScan.field, aimScan.wall = inField, blocked
 	return bestTarget, bestPoint, bestPx
 end
 
@@ -682,12 +684,15 @@ task.spawn(function()
 		local hasAim = aimState.model ~= nil and aimState.model.Parent ~= nil
 		local parts = {
 			"v" .. Astro.CONFIG.Version,
-			"Spieler: " .. tostring(playerTargets),
+			"Spieler: " .. tostring(playerTargets) .. "/" .. tostring(targetStats.total),
 			"ESP-Ziele: " .. tostring(visibleEnemies),
-			"Aimbot: " .. (if State.aimOn then "AN" else "AUS"),
+			"Aimbot: " .. (if State.aimOn then "AN" else "AUS") .. (if State.aimOn then " (" .. aimScan.field .. " Feld, " .. aimScan.wall .. " Wand)" else ""),
 			"ESP: " .. (if State.espOn then "AN" else "AUS"),
 			"FPS: " .. tostring(fps),
 		}
+		if targetStats.force > 0 then
+			table.insert(parts, "ForceField: " .. targetStats.force)
+		end
 		if Astro.silentStatus then
 			table.insert(parts, Astro.silentStatus())
 		end
