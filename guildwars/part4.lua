@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v8.2 · Teil 4/7 · Tabs (Main, Aimbot, ESP, Design, Optionen)
+--  ASTRO HUB · v8.3 · Teil 4/7 · Tabs (Main, Aimbot, ESP, Design, Optionen)
 -- ============================================================================
 
 local refs = Astro.uiRefs
@@ -184,7 +184,7 @@ local function buildMain(tab)
 	})
 	local liveScan = live:Paragraph({
 		Title = "Aimbot-Scan",
-		Desc = "Alle erfassten Spieler werden jede Frame geprüft · FOV 360 px · Sichtlinie AN",
+		Desc = "Alle erfassten Spieler werden jede Frame geprüft · FOV 600 = ganzer Bildschirm · Sichtlinie AN",
 	})
 	local livePerf = live:Paragraph({
 		Title = "Leistung",
@@ -259,7 +259,7 @@ local function buildAimbot(tab)
 
 	local s2 = tab:Section({
 		Title = "Ziel-Suche",
-		Desc = "FOV-Radius in Pixeln bei 720p · Glättung 0.05 = sehr schnell, 1 = langsam · Vorhalt = Vorhersage",
+		Desc = "Sichtfeld: 600 = ganzer Bildschirm, 300 = halb · Glättung 0.05 = sehr schnell, 1 = langsam · Vorhalt = Vorhersage",
 		Opened = true,
 	})
 	addSlider(s2, "Sichtfeld (FOV)", "aimFov", 30, 600, 5)
@@ -315,7 +315,7 @@ local function buildEsp(tab)
 	})
 	s3:Paragraph({
 		Title = "Körperteil-Box",
-		Desc = "Die Box entsteht aus allen Körperteilen des Spielers (ohne Accessoires und Waffen): Jedes Teil wird mit seinen 8 Ecken auf den Bildschirm projiziert. Dadurch sitzt die Box bei jeder Drehung, Kamera-Roll und jedem Zoom exakt auf dem Spieler – ohne Verzögerung. Ecken, Rahmen, Kopf-Punkt, Lebensbalken, Name, Distanz und Linie folgen direkt.",
+		Desc = "Die Box entsteht aus allen Körperteilen des Spielers (ohne Accessoires und Waffen): Körper und Kopf bilden je einen Kasten, dessen Ecken jede Frame auf den Bildschirm projiziert werden. Dadurch sitzt die Box bei jeder Drehung, Kamera-Roll und jedem Zoom exakt auf dem Spieler. Ecken, Rahmen, Kopf-Punkt, Lebensbalken, Name, Distanz und Linie folgen direkt.",
 	})
 end
 
