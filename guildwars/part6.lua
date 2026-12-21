@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v8.3 · Teil 6/7 · ESP (Körperteil-Box) und Frame-Loop
+--  ASTRO HUB · v8.4 · Teil 6/7 · ESP (Körperteil-Box) und Frame-Loop
 -- ============================================================================
 
 local espGui = Astro.espGui
