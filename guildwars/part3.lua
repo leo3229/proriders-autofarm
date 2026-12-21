@@ -1,17 +1,36 @@
 -- ============================================================================
---  ASTRO HUB · v7.0 · Teil 3/5 · Fenster, Tabs, Layout, Hinweise
+--  ASTRO HUB · v8.0 · Teil 3/7 · Fenster, Design-Deko, Tabs, Hinweise
 -- ============================================================================
 
-local TOUCH = Astro.isTouch == true
+local WIN_W, WIN_H = 720, 486
+local HEADER_H = 62
+local TABS_H = TOUCH and 46 or 38
 
 function ui.refreshLayout()
 	local cam = Workspace.CurrentCamera
-	local vp = (cam and cam.ViewportSize) or Vector2.new(1280, 720)
-	local s = math.clamp(math.min(vp.X / 700, vp.Y / 490), 0.5, 1.02)
+	local ok, vp = pcall(function()
+		return cam.ViewportSize
+	end)
+	if not ok or not vp then
+		vp = Vector2.new(1280, 720)
+	end
+	local s = math.clamp(math.min(vp.X / (WIN_W + 24), vp.Y / (WIN_H + 18)), 0.45, 1.0)
 	ui.baseScale = s
 	if ui.scale then
 		ui.scale.Scale = s
 	end
+end
+
+local function styleTab(t, active)
+	local pal = Astro.PALETTE
+	t.btn.BackgroundColor3 = active and pal.row or pal.rowHover
+	t.btn.BackgroundTransparency = active and 0 or 1
+	t.btnStroke.Color = pal.cyan
+	t.btnStroke.Transparency = active and 0.4 or 1
+	t.text.TextColor3 = active and pal.text or pal.dim
+	t.glyph.TextColor3 = active and pal.cyan or pal.dim
+	t.underline.Visible = active
+	t.underline.BackgroundColor3 = pal.cyan
 end
 
 function ui.selectTab(id)
@@ -24,54 +43,52 @@ function ui.selectTab(id)
 				t.frame.CanvasPosition = Vector2.new(0, 0)
 			end
 		end
-		t.accent.Visible = active
-		t.btn.BackgroundColor3 = P.rowHover
-		t.btn.BackgroundTransparency = active and 0 or 1
-		t.btnStroke.Transparency = active and 0.3 or 1
-		t.text.TextColor3 = active and P.text or P.dim
-		t.glyph.TextColor3 = active and P.cyan or P.dim
+		styleTab(t, active)
 	end
 end
 
 function ui.addTab(def, index)
-	local tabH = TOUCH and 42 or 36
+	local total = math.max(1, #Astro.tabs)
+	local gap = 4
 	local btn = create("TextButton", {
 		Name = "TabBtn_" .. def.id,
-		Size = UDim2.new(1, 0, 0, tabH),
+		Size = UDim2.new(1 / total, -(gap * (total - 1)) / total, 1, 0),
 		BackgroundColor3 = P.rowHover,
 		BackgroundTransparency = 1,
 		Text = "",
 		AutoButtonColor = false,
 		LayoutOrder = index,
-	}, ui.sidebar)
-	corner(btn, 10)
+	}, ui.tabBar)
+	corner(btn, "small")
 	local btnStroke = stroke(btn, P.cyan, 1, 1)
-	local accent = create("Frame", {
-		Size = UDim2.fromOffset(3, 16),
-		Position = UDim2.fromOffset(0, TOUCH and 13 or 10),
-		BackgroundColor3 = P.cyan,
-		BorderSizePixel = 0,
-		Visible = false,
-	}, btn)
-	corner(accent, 999)
-	gradient(accent, P.cyan, P.violet, 90)
 	local glyph = label(btn, {
-		Position = UDim2.fromOffset(11, 0),
-		Size = UDim2.fromOffset(20, tabH),
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 12, 0.5, 0),
+		Size = UDim2.fromOffset(18, 18),
 		Text = def.glyph or "•",
-		TextSize = 14,
+		TextSize = 13,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextColor3 = P.dim,
 	})
 	local text = label(btn, {
-		Position = UDim2.fromOffset(36, 0),
-		Size = UDim2.new(1, -42, 1, 0),
-		Text = def.title or def.id,
-		TextSize = 13,
-		Font = Enum.Font.GothamMedium,
+		Position = UDim2.fromOffset(34, 0),
+		Size = UDim2.new(1, -40, 1, 0),
+		Text = string.upper(def.title or def.id),
+		TextSize = 12,
+		Font = Enum.Font.GothamBold,
 		TextColor3 = P.dim,
 	})
-	local entry = { id = def.id, btn = btn, btnStroke = btnStroke, accent = accent, glyph = glyph, text = text }
+	local underline = create("Frame", {
+		Name = "Underline",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -1),
+		Size = UDim2.fromOffset(30, 2),
+		BackgroundColor3 = P.cyan,
+		BorderSizePixel = 0,
+		Visible = false,
+	}, btn)
+	corner(underline, 999)
+	local entry = { id = def.id, btn = btn, btnStroke = btnStroke, glyph = glyph, text = text, underline = underline }
 	table.insert(ui.tabs, entry)
 	btn.Activated:Connect(function()
 		ui.selectTab(def.id)
@@ -106,7 +123,7 @@ function ui.addTab(def, index)
 	}, frame)
 	create("UIPadding", {
 		PaddingRight = UDim.new(0, 6),
-		PaddingBottom = UDim.new(0, 10),
+		PaddingBottom = UDim.new(0, 8),
 	}, frame)
 
 	local order = 0
@@ -124,8 +141,8 @@ function ui.addTab(def, index)
 			ClipsDescendants = true,
 			LayoutOrder = -1,
 		}, frame)
-		corner(banner, 14)
-		stroke(banner, P.cardLine, 1, 0.5)
+		corner(banner, "card")
+		stroke(banner, P.cardLine, 1, 0.45)
 		create("ImageLabel", {
 			Size = UDim2.fromScale(1, 1),
 			BackgroundTransparency = 1,
@@ -136,6 +153,10 @@ function ui.addTab(def, index)
 	end
 	entry.frame = frame
 	def.build(tabObj)
+	themeBind(function()
+		styleTab(entry, ui.active == def.id)
+		frame.ScrollBarImageColor3 = Astro.PALETTE.cyan
+	end)
 	return entry
 end
 
@@ -149,7 +170,7 @@ function ui.build()
 		Name = "Window",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.new(0.5, 0, 0.5, 0),
-		Size = UDim2.fromOffset(676, 472),
+		Size = UDim2.fromOffset(WIN_W, WIN_H),
 		BackgroundTransparency = 1,
 		Visible = false,
 	}, uiGui)
@@ -158,196 +179,169 @@ function ui.build()
 
 	local shadow = create("Frame", {
 		Name = "Shadow",
-		Position = UDim2.new(0, -6, 0, 8),
-		Size = UDim2.new(1, 12, 1, 12),
-		BackgroundColor3 = Color3.fromRGB(0, 0, 0),
-		BackgroundTransparency = 0.45,
+		Position = UDim2.new(0, -8, 0, 10),
+		Size = UDim2.new(1, 16, 1, 20),
+		BackgroundColor3 = P.shadow,
+		BackgroundTransparency = 0.55,
 		BorderSizePixel = 0,
 	}, root)
-	corner(shadow, 26)
+	corner(shadow, "win")
 
 	local win = create("Frame", {
 		Name = "Main",
 		Size = UDim2.new(1, 0, 1, 0),
-		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+		BackgroundColor3 = P.bg1,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 	}, root)
-	corner(win, 20)
-	gradient(win, P.bg1, P.bg2, 118)
-	stroke(win, P.cardLine, 1, 0.25)
+	corner(win, "win")
+	local winGrad = gradient(win, P.bg1, P.bg2, 112)
+	local winStroke = stroke(win, P.cardLine, 1, 0.3)
 
-	-- Dekorative Lichtflecken (werden vom Fenster beschnitten)
-	local orbA = create("Frame", {
-		Name = "OrbA",
-		Size = UDim2.fromOffset(230, 230),
-		Position = UDim2.fromOffset(-80, -100),
-		BackgroundColor3 = P.cyan,
-		BackgroundTransparency = 0.93,
-		BorderSizePixel = 0,
-	}, win)
+	-- Design-Deko (wird vom Fenster beschnitten, liegt hinter dem Inhalt)
+	local decorMono = create("Frame", { Name = "DecorMono", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 1 }, win)
+	local monoMark = label(decorMono, {
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, 14, 1, 50),
+		Size = UDim2.fromOffset(540, 180),
+		Text = "ASTRO",
+		Font = Enum.Font.GothamBlack,
+		TextSize = 152,
+		TextColor3 = Color3.fromRGB(255, 255, 255),
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextTransparency = 0.955,
+		ZIndex = 1,
+	})
+	local decorAstro = create("Frame", { Name = "DecorAstro", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 1 }, win)
+	local orbA = create("Frame", { Size = UDim2.fromOffset(300, 300), Position = UDim2.fromOffset(-100, -130), BackgroundColor3 = Color3.fromRGB(104, 214, 255), BackgroundTransparency = 0.93, BorderSizePixel = 0, ZIndex = 1 }, decorAstro)
 	corner(orbA, 999)
-	local orbB = create("Frame", {
-		Name = "OrbB",
-		Size = UDim2.fromOffset(290, 290),
-		Position = UDim2.new(1, -150, 1, -170),
-		BackgroundColor3 = P.violet,
-		BackgroundTransparency = 0.92,
-		BorderSizePixel = 0,
-	}, win)
+	local orbB = create("Frame", { Size = UDim2.fromOffset(340, 340), Position = UDim2.new(1, -150, 1, -190), BackgroundColor3 = Color3.fromRGB(154, 134, 255), BackgroundTransparency = 0.92, BorderSizePixel = 0, ZIndex = 1 }, decorAstro)
 	corner(orbB, 999)
-
+	local decorNeon = create("Frame", { Name = "DecorNeon", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 1 }, win)
+	local neonLines = {}
+	for i = 1, 9 do
+		neonLines[i] = create("Frame", {
+			Position = UDim2.new(0, 0, 0, 58 + i * 42),
+			Size = UDim2.new(1, 0, 0, 1),
+			BackgroundColor3 = Color3.fromRGB(190, 255, 60),
+			BackgroundTransparency = 0.94,
+			BorderSizePixel = 0,
+			ZIndex = 1,
+		}, decorNeon)
+	end
+	local neonBar = create("Frame", { Position = UDim2.new(1, -4, 0, HEADER_H + 8), Size = UDim2.fromOffset(4, 130), BackgroundColor3 = Color3.fromRGB(190, 255, 60), BackgroundTransparency = 0.2, BorderSizePixel = 0, ZIndex = 1 }, decorNeon)
+	local decorFrost = create("Frame", { Name = "DecorFrost", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 1 }, win)
+	local frostOrb = create("Frame", { Size = UDim2.fromOffset(320, 320), Position = UDim2.new(1, -150, 0, -160), BackgroundColor3 = Color3.fromRGB(206, 214, 228), BackgroundTransparency = 0.62, BorderSizePixel = 0, ZIndex = 1 }, decorFrost)
+	corner(frostOrb, 999)
 	-- Kopfzeile
-	local HEADER_H = 58
-	local header = create("Frame", { Name = "Header", Size = UDim2.new(1, 0, 0, HEADER_H), BackgroundTransparency = 1, ZIndex = 3 }, win)
+	local header = create("Frame", { Name = "Header", Size = UDim2.new(1, 0, 0, HEADER_H), BackgroundTransparency = 1, ZIndex = 5 }, win)
 	local logoBox = create("Frame", {
-		Position = UDim2.fromOffset(14, 13),
-		Size = UDim2.fromOffset(32, 32),
+		Name = "Logo",
+		Position = UDim2.fromOffset(16, 14),
+		Size = UDim2.fromOffset(34, 34),
 		BackgroundColor3 = P.cyan,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
-		ZIndex = 4,
+		ZIndex = 6,
 	}, header)
-	corner(logoBox, 10)
-	gradient(logoBox, P.cyan, P.violet, 45)
-	stroke(logoBox, Color3.fromRGB(255, 255, 255), 1, 0.55)
+	corner(logoBox, "small")
+	local logoGrad = gradient(logoBox, P.cyan, P.violet, 45)
+	local logoStroke = stroke(logoBox, P.ink, 1, 0.5)
 	local iconSrc = CONFIG.LogoImage
 	if type(iconSrc) ~= "string" or iconSrc == "" then
 		iconSrc = CONFIG.ToggleImage
 	end
 	local iconResolved = Astro.resolveImage(iconSrc, "icon")
+	local logoGlyph = nil
 	if iconResolved then
-		create("ImageLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Image = iconResolved, ScaleType = Enum.ScaleType.Crop, ZIndex = 5 }, logoBox)
+		create("ImageLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Image = iconResolved, ScaleType = Enum.ScaleType.Crop, ZIndex = 7 }, logoBox)
 	else
-		label(logoBox, { Size = UDim2.fromScale(1, 1), Text = "A", Font = Enum.Font.GothamBlack, TextSize = 17, TextColor3 = P.ink, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 5 })
+		logoGlyph = label(logoBox, { Size = UDim2.fromScale(1, 1), Text = "A", Font = Enum.Font.GothamBlack, TextSize = 18, TextColor3 = P.ink, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 7 })
 	end
-	label(header, {
-		Position = UDim2.fromOffset(56, 11),
-		Size = UDim2.fromOffset(240, 19),
-		Text = "Astro Hub",
-		Font = Enum.Font.GothamBold,
-		TextSize = 17,
-		ZIndex = 4,
-	})
-	label(header, {
-		Position = UDim2.fromOffset(56, 30),
-		Size = UDim2.fromOffset(280, 14),
-		Text = "Made with Love  ·  GUILD WARS",
-		TextSize = 11,
-		TextColor3 = P.dim,
-		ZIndex = 4,
-	})
-	local pill = create("Frame", {
+	local title = label(header, { Position = UDim2.fromOffset(60, 12), Size = UDim2.fromOffset(260, 20), Text = "Astro Hub", Font = Enum.Font.GothamBlack, TextSize = 17, ZIndex = 6 })
+	local sub = label(header, { Position = UDim2.fromOffset(60, 32), Size = UDim2.fromOffset(340, 13), Text = "Made with Love  ·  GUILD WARS", TextSize = 10, TextColor3 = P.dim, ZIndex = 6 })
+	local verPill = create("Frame", {
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -48, 0.5, 0),
-		Size = UDim2.fromOffset(88, 22),
+		Position = UDim2.new(1, -84, 0.5, 0),
+		Size = UDim2.fromOffset(60, 22),
 		BackgroundColor3 = P.row,
 		BorderSizePixel = 0,
-		ZIndex = 4,
+		ZIndex = 6,
 	}, header)
-	corner(pill, 999)
-	stroke(pill, P.cyan, 1, 0.55)
-	label(pill, {
-		Size = UDim2.fromScale(1, 1),
-		Text = "v" .. CONFIG.Version .. " · PRO",
-		TextSize = 10,
-		TextColor3 = P.cyan,
-		Font = Enum.Font.GothamBold,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		ZIndex = 5,
-	})
-	local minBtn = create("TextButton", {
-		Name = "Minimize",
+	corner(verPill, "pill")
+	local verStroke = stroke(verPill, P.rowLine, 1, 0.5)
+	local verLabel = label(verPill, { Size = UDim2.fromScale(1, 1), Text = "v" .. CONFIG.Version, Font = Enum.Font.Code, TextSize = 10, TextColor3 = P.cyan, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 7 })
+	local themeBtn = create("TextButton", {
+		Name = "ThemeCycle",
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -10, 0.5, 0),
+		Position = UDim2.new(1, -48, 0.5, 0),
 		Size = UDim2.fromOffset(28, 28),
 		BackgroundColor3 = P.row,
 		Text = "",
 		AutoButtonColor = false,
-		ZIndex = 4,
+		ZIndex = 6,
 	}, header)
-	corner(minBtn, 8)
-	stroke(minBtn, P.rowLine, 1, 0.5)
-	label(minBtn, {
-		Size = UDim2.fromScale(1, 1),
-		Text = "–",
-		TextSize = 16,
-		Font = Enum.Font.GothamBold,
-		TextXAlignment = Enum.TextXAlignment.Center,
-	})
+	corner(themeBtn, "small")
+	local themeStroke = stroke(themeBtn, P.rowLine, 1, 0.5)
+	local themeGlyph = label(themeBtn, { Size = UDim2.fromScale(1, 1), Text = "◐", TextSize = 15, TextColor3 = P.cyan, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 7 })
+	local minBtn = create("TextButton", {
+		Name = "Minimize",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -12, 0.5, 0),
+		Size = UDim2.fromOffset(28, 28),
+		BackgroundColor3 = P.row,
+		Text = "",
+		AutoButtonColor = false,
+		ZIndex = 6,
+	}, header)
+	corner(minBtn, "small")
+	local minStroke = stroke(minBtn, P.rowLine, 1, 0.5)
+	local minGlyph = label(minBtn, { Size = UDim2.fromScale(1, 1), Text = "–", TextSize = 16, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 7 })
+	themeBtn.Activated:Connect(function()
+		local names = Astro.THEME_ORDER
+		local cur = 1
+		for i, n in ipairs(names) do
+			if n == State.theme then
+				cur = i
+			end
+		end
+		local nextName = names[(cur % #names) + 1]
+		Astro.setState("theme", nextName)
+		local th = Astro.activeTheme
+		Astro.notify("Design: " .. nextName, (th and th.tag) or "", Astro.PALETTE.cyan)
+	end)
 	minBtn.Activated:Connect(function()
 		Astro.setOpen(false)
 	end)
-	create("Frame", {
-		Position = UDim2.new(0, 0, 0, HEADER_H),
-		Size = UDim2.new(1, 0, 0, 1),
-		BackgroundColor3 = P.cardLine,
-		BackgroundTransparency = 0.5,
-		BorderSizePixel = 0,
-	}, win)
 
-	-- Seitenleiste
-	ui.sidebar = create("Frame", {
-		Name = "Sidebar",
-		Position = UDim2.fromOffset(0, HEADER_H + 8),
-		Size = UDim2.new(0, 154, 1, -(HEADER_H + 36)),
-		BackgroundTransparency = 1,
-		ZIndex = 3,
-	}, win)
+	local tabLineTop = create("Frame", { Position = UDim2.new(0, 0, 0, HEADER_H), Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = P.cardLine, BackgroundTransparency = 0.45, BorderSizePixel = 0, ZIndex = 3 }, win)
+	ui.tabBar = create("Frame", { Name = "TabBar", Position = UDim2.new(0, 0, 0, HEADER_H + 1), Size = UDim2.new(1, 0, 0, TABS_H - 2), BackgroundTransparency = 1, ZIndex = 4 }, win)
 	create("UIListLayout", {
-		FillDirection = Enum.FillDirection.Vertical,
+		FillDirection = Enum.FillDirection.Horizontal,
 		SortOrder = Enum.SortOrder.LayoutOrder,
-		Padding = UDim.new(0, 5),
-	}, ui.sidebar)
+		Padding = UDim.new(0, 4),
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+	}, ui.tabBar)
 	create("UIPadding", {
+		PaddingLeft = UDim.new(0, 14),
+		PaddingRight = UDim.new(0, 14),
 		PaddingTop = UDim.new(0, 4),
-		PaddingLeft = UDim.new(0, 10),
-		PaddingRight = UDim.new(0, 4),
-	}, ui.sidebar)
-	label(win, {
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.new(0, 16, 1, -8),
-		Size = UDim2.fromOffset(132, 14),
-		Text = "GUILD WARS  ·  FFA",
-		TextSize = 10,
-		TextColor3 = P.dim,
-		ZIndex = 3,
-	})
+		PaddingBottom = UDim.new(0, 6),
+	}, ui.tabBar)
+	local tabLineBot = create("Frame", { Position = UDim2.new(0, 0, 0, HEADER_H + TABS_H), Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = P.cardLine, BackgroundTransparency = 0.45, BorderSizePixel = 0, ZIndex = 3 }, win)
 
-	-- Inhalt + Statusleiste
 	ui.content = create("Frame", {
 		Name = "Content",
-		Position = UDim2.fromOffset(160, HEADER_H + 10),
-		Size = UDim2.new(1, -172, 1, -(HEADER_H + 42)),
+		Position = UDim2.fromOffset(16, HEADER_H + TABS_H + 12),
+		Size = UDim2.new(1, -32, 1, -(HEADER_H + TABS_H + 44)),
 		BackgroundTransparency = 1,
-		ZIndex = 3,
+		ZIndex = 4,
 	}, win)
-	local statusBar = create("Frame", {
-		Name = "StatusBar",
-		Position = UDim2.new(0, 160, 1, -22),
-		Size = UDim2.new(1, -172, 0, 14),
-		BackgroundTransparency = 1,
-		ZIndex = 3,
-	}, win)
-	label(statusBar, {
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 0, 0.5, 0),
-		Size = UDim2.fromOffset(120, 14),
-		Text = "●  Online",
-		TextSize = 10,
-		TextColor3 = P.green,
-		Font = Enum.Font.GothamMedium,
-	})
-	local sbRight = label(statusBar, {
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, 0, 0.5, 0),
-		Size = UDim2.fromOffset(300, 14),
-		Text = "FPS –  ·  Spieler –  ·  Ziele –",
-		TextSize = 10,
-		TextColor3 = P.dim,
-		TextXAlignment = Enum.TextXAlignment.Right,
-		Font = Enum.Font.GothamMedium,
-	})
+
+	local footLine = create("Frame", { Position = UDim2.new(0, 16, 1, -27), Size = UDim2.new(1, -32, 0, 1), BackgroundColor3 = P.cardLine, BackgroundTransparency = 0.55, BorderSizePixel = 0, ZIndex = 3 }, win)
+	local footer = create("Frame", { Name = "Footer", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 16, 1, -7), Size = UDim2.new(1, -32, 0, 14), BackgroundTransparency = 1, ZIndex = 4 }, win)
+	local online = label(footer, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.fromOffset(150, 14), Text = "●  ONLINE", TextSize = 10, TextColor3 = P.green, Font = Enum.Font.Code })
+	local sbRight = label(footer, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(430, 14), Text = "FPS –  ·  Spieler –  ·  Ziele –", TextSize = 10, TextColor3 = P.dim, TextXAlignment = Enum.TextXAlignment.Right, Font = Enum.Font.Code })
 	Astro.onStats(function(stats)
 		local right = string.format("FPS %s  ·  Spieler %s  ·  Ziele %s", tostring(stats.fps or "–"), tostring(stats.players or "–"), tostring(stats.targets or "–"))
 		if sbRight.Text ~= right then
@@ -360,8 +354,8 @@ function ui.build()
 	ui.toastLayer = create("Frame", {
 		Name = "Toasts",
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -12, 0, 52),
-		Size = UDim2.fromOffset(284, 0),
+		Position = UDim2.new(1, -14, 0, 56),
+		Size = UDim2.fromOffset(296, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 1,
 	}, uiGui)
@@ -371,7 +365,51 @@ function ui.build()
 		Padding = UDim.new(0, 6),
 	}, ui.toastLayer)
 
-	-- Ziehen am Kopf
+	themeBind(function()
+		local pal = Astro.PALETTE
+		shadow.BackgroundColor3 = pal.shadow
+		shadow.BackgroundTransparency = pal.dark and 0.5 or 0.8
+		win.BackgroundColor3 = pal.bg1
+		winGrad.Color = seq(pal.bg1, pal.bg2)
+		winStroke.Color = pal.cardLine
+		winStroke.Transparency = pal.dark and 0.3 or 0.12
+		decorMono.Visible = pal.id == "mono"
+		decorAstro.Visible = pal.id == "astro"
+		decorNeon.Visible = pal.id == "neon"
+		decorFrost.Visible = pal.id == "frost"
+		monoMark.TextColor3 = pal.decor
+		orbA.BackgroundColor3 = pal.cyan
+		orbB.BackgroundColor3 = pal.violet
+		frostOrb.BackgroundColor3 = pal.cardLine
+		neonBar.BackgroundColor3 = pal.cyan
+		for _, line in ipairs(neonLines) do
+			line.BackgroundColor3 = pal.cyan
+		end
+		logoBox.BackgroundColor3 = pal.cyan
+		logoGrad.Color = seq(pal.cyan, pal.violet)
+		logoStroke.Color = pal.ink
+		if logoGlyph then
+			logoGlyph.TextColor3 = pal.ink
+		end
+		title.TextColor3 = pal.text
+		sub.TextColor3 = pal.dim
+		verPill.BackgroundColor3 = pal.row
+		verStroke.Color = pal.rowLine
+		verLabel.TextColor3 = pal.cyan
+		themeBtn.BackgroundColor3 = pal.row
+		themeStroke.Color = pal.rowLine
+		themeGlyph.TextColor3 = pal.cyan
+		minBtn.BackgroundColor3 = pal.row
+		minStroke.Color = pal.rowLine
+		minGlyph.TextColor3 = pal.text
+		tabLineTop.BackgroundColor3 = pal.cardLine
+		tabLineBot.BackgroundColor3 = pal.cardLine
+		footLine.BackgroundColor3 = pal.cardLine
+		online.TextColor3 = pal.green
+		sbRight.TextColor3 = pal.dim
+	end)
+
+	-- Ziehen am Kopf (Mehrfinger-Schutz)
 	do
 		local dragging, startOffset, startInput, activeInput = false, nil, nil, nil
 		header.InputBegan:Connect(function(input)
@@ -413,16 +451,23 @@ function ui.build()
 	local camConn = nil
 	local function bindCam()
 		if camConn then
-			camConn:Disconnect()
+			pcall(function()
+				camConn:Disconnect()
+			end)
 			camConn = nil
 		end
 		local cam = Workspace.CurrentCamera
 		if cam then
-			camConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(ui.refreshLayout)
+			pcall(function()
+				camConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(ui.refreshLayout)
+			end)
 		end
 		ui.refreshLayout()
 	end
 	Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCam)
+	Astro.onCamera(function()
+		bindCam()
+	end)
 	bindCam()
 end
 
@@ -465,22 +510,23 @@ function Astro.notify(title, content, accent)
 		return
 	end
 	toastIndex += 1
-	accent = accent or P.cyan
+	local pal = Astro.PALETTE
+	accent = accent or pal.cyan
 	local toast = create("Frame", {
 		Name = "Toast",
 		Size = UDim2.new(1, 0, 0, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundColor3 = P.card,
+		BackgroundColor3 = pal.card,
 		BorderSizePixel = 0,
 		LayoutOrder = -toastIndex,
 	}, layer)
-	corner(toast, 10)
+	corner(toast, "small")
 	stroke(toast, accent, 1, 0.35)
 	local scale = create("UIScale", { Scale = 0.92 }, toast)
 	create("UIPadding", {
-		PaddingTop = UDim.new(0, 8),
-		PaddingBottom = UDim.new(0, 8),
-		PaddingLeft = UDim.new(0, 15),
+		PaddingTop = UDim.new(0, 9),
+		PaddingBottom = UDim.new(0, 9),
+		PaddingLeft = UDim.new(0, 16),
 		PaddingRight = UDim.new(0, 12),
 	}, toast)
 	local col = create("Frame", {
@@ -496,23 +542,24 @@ function Astro.notify(title, content, accent)
 	label(col, {
 		Size = UDim2.new(1, 0, 0, 16),
 		Text = tostring(title or "Astro Hub"),
-		TextSize = 13,
+		TextSize = 12,
 		Font = Enum.Font.GothamBold,
+		TextColor3 = pal.text,
 		LayoutOrder = 1,
 	})
 	label(col, {
 		Size = UDim2.new(1, 0, 0, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		Text = tostring(content or ""),
-		TextSize = 11,
-		TextColor3 = P.dim,
+		TextSize = 10,
+		TextColor3 = pal.dim,
 		TextWrapped = true,
 		TextYAlignment = Enum.TextYAlignment.Top,
 		LayoutOrder = 2,
 	})
 	local bar = create("Frame", {
-		Size = UDim2.new(0, 3, 1, -12),
-		Position = UDim2.fromOffset(6, 6),
+		Size = UDim2.new(0, 3, 1, -14),
+		Position = UDim2.fromOffset(6, 7),
 		BackgroundColor3 = accent,
 		BorderSizePixel = 0,
 	}, toast)
