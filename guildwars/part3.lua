@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v8.1 · Teil 3/7 · Fenster, Design-Deko, Tabs, Hinweise
+--  ASTRO HUB · v8.2 · Teil 3/7 · Fenster, Design-Deko, Tabs, Hinweise
 -- ============================================================================
 
 local WIN_W, WIN_H = 720, 486
@@ -23,10 +23,10 @@ end
 
 local function styleTab(t, active)
 	local pal = Astro.PALETTE
-	t.btn.BackgroundColor3 = active and pal.row or pal.rowHover
-	t.btn.BackgroundTransparency = active and 0 or 1
+	t.btn.BackgroundColor3 = active and pal.cyan or pal.rowHover
+	t.btn.BackgroundTransparency = active and 0.88 or 1
 	t.btnStroke.Color = pal.cyan
-	t.btnStroke.Transparency = active and 0.4 or 1
+	t.btnStroke.Transparency = active and 0.3 or 1
 	t.text.TextColor3 = active and pal.text or pal.dim
 	t.glyph.TextColor3 = active and pal.cyan or pal.dim
 	t.underline.Visible = active
