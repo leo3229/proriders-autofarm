@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v8.3 · Teil 3/7 · Fenster, Design-Deko, Tabs, Hinweise
+--  ASTRO HUB · v8.4 · Teil 3/7 · Fenster, Tabs, Hinweise
 -- ============================================================================
 
 local WIN_W, WIN_H = 720, 486
@@ -23,14 +23,11 @@ end
 
 local function styleTab(t, active)
 	local pal = Astro.PALETTE
-	t.btn.BackgroundColor3 = active and pal.cyan or pal.rowHover
-	t.btn.BackgroundTransparency = active and 0.88 or 1
-	t.btnStroke.Color = pal.cyan
-	t.btnStroke.Transparency = active and 0.3 or 1
+	t.btn.BackgroundColor3 = pal.row
+	t.btn.BackgroundTransparency = active and 0.1 or 1
+	t.btnStroke.Color = pal.cardLine
+	t.btnStroke.Transparency = active and 0.25 or 1
 	t.text.TextColor3 = active and pal.text or pal.dim
-	t.glyph.TextColor3 = active and pal.cyan or pal.dim
-	t.underline.Visible = active
-	t.underline.BackgroundColor3 = pal.cyan
 end
 
 function ui.selectTab(id)
@@ -53,49 +50,30 @@ function ui.addTab(def, index)
 	local btn = create("TextButton", {
 		Name = "TabBtn_" .. def.id,
 		Size = UDim2.new(1 / total, -(gap * (total - 1)) / total, 1, 0),
-		BackgroundColor3 = P.rowHover,
+		BackgroundColor3 = P.row,
 		BackgroundTransparency = 1,
 		Text = "",
 		AutoButtonColor = false,
 		LayoutOrder = index,
 	}, ui.tabBar)
 	corner(btn, "small")
-	local btnStroke = stroke(btn, P.cyan, 1, 1)
-	local glyph = label(btn, {
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 12, 0.5, 0),
-		Size = UDim2.fromOffset(18, 18),
-		Text = def.glyph or "•",
-		TextSize = 13,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		TextColor3 = P.dim,
-	})
+	local btnStroke = stroke(btn, P.cardLine, 1, 1)
 	local text = label(btn, {
-		Position = UDim2.fromOffset(34, 0),
-		Size = UDim2.new(1, -40, 1, 0),
+		Size = UDim2.fromScale(1, 1),
 		Text = string.upper(def.title or def.id),
-		TextSize = 12,
+		TextSize = 11,
 		Font = Enum.Font.GothamBold,
 		TextColor3 = P.dim,
+		TextXAlignment = Enum.TextXAlignment.Center,
 	})
-	local underline = create("Frame", {
-		Name = "Underline",
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.new(0.5, 0, 1, -1),
-		Size = UDim2.fromOffset(30, 2),
-		BackgroundColor3 = P.cyan,
-		BorderSizePixel = 0,
-		Visible = false,
-	}, btn)
-	corner(underline, 999)
-	local entry = { id = def.id, btn = btn, btnStroke = btnStroke, glyph = glyph, text = text, underline = underline }
+	local entry = { id = def.id, btn = btn, btnStroke = btnStroke, text = text }
 	table.insert(ui.tabs, entry)
 	btn.Activated:Connect(function()
 		ui.selectTab(def.id)
 	end)
 	btn.MouseEnter:Connect(function()
 		if ui.active ~= def.id then
-			btn.BackgroundTransparency = 0.6
+			btn.BackgroundTransparency = 0.5
 		end
 	end)
 	btn.MouseLeave:Connect(function()
@@ -198,41 +176,6 @@ function ui.build()
 	local winGrad = gradient(win, P.bg1, P.bg2, 112)
 	local winStroke = stroke(win, P.cardLine, 1, 0.3)
 
-	-- Design-Deko (wird vom Fenster beschnitten, liegt hinter dem Inhalt)
-	local decorMono = create("Frame", { Name = "DecorMono", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 1 }, win)
-	local monoMark = label(decorMono, {
-		AnchorPoint = Vector2.new(1, 1),
-		Position = UDim2.new(1, 14, 1, 50),
-		Size = UDim2.fromOffset(540, 180),
-		Text = "ASTRO",
-		Font = Enum.Font.GothamBlack,
-		TextSize = 152,
-		TextColor3 = Color3.fromRGB(255, 255, 255),
-		TextXAlignment = Enum.TextXAlignment.Right,
-		TextTransparency = 0.955,
-		ZIndex = 1,
-	})
-	local decorAstro = create("Frame", { Name = "DecorAstro", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 1 }, win)
-	local orbA = create("Frame", { Size = UDim2.fromOffset(300, 300), Position = UDim2.fromOffset(-100, -130), BackgroundColor3 = Color3.fromRGB(104, 214, 255), BackgroundTransparency = 0.93, BorderSizePixel = 0, ZIndex = 1 }, decorAstro)
-	corner(orbA, 999)
-	local orbB = create("Frame", { Size = UDim2.fromOffset(340, 340), Position = UDim2.new(1, -150, 1, -190), BackgroundColor3 = Color3.fromRGB(154, 134, 255), BackgroundTransparency = 0.92, BorderSizePixel = 0, ZIndex = 1 }, decorAstro)
-	corner(orbB, 999)
-	local decorNeon = create("Frame", { Name = "DecorNeon", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 1 }, win)
-	local neonLines = {}
-	for i = 1, 9 do
-		neonLines[i] = create("Frame", {
-			Position = UDim2.new(0, 0, 0, 58 + i * 42),
-			Size = UDim2.new(1, 0, 0, 1),
-			BackgroundColor3 = Color3.fromRGB(190, 255, 60),
-			BackgroundTransparency = 0.94,
-			BorderSizePixel = 0,
-			ZIndex = 1,
-		}, decorNeon)
-	end
-	local neonBar = create("Frame", { Position = UDim2.new(1, -4, 0, HEADER_H + 8), Size = UDim2.fromOffset(4, 130), BackgroundColor3 = Color3.fromRGB(190, 255, 60), BackgroundTransparency = 0.2, BorderSizePixel = 0, ZIndex = 1 }, decorNeon)
-	local decorFrost = create("Frame", { Name = "DecorFrost", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 1 }, win)
-	local frostOrb = create("Frame", { Size = UDim2.fromOffset(320, 320), Position = UDim2.new(1, -150, 0, -160), BackgroundColor3 = Color3.fromRGB(206, 214, 228), BackgroundTransparency = 0.62, BorderSizePixel = 0, ZIndex = 1 }, decorFrost)
-	corner(frostOrb, 999)
 	-- Kopfzeile
 	local header = create("Frame", { Name = "Header", Size = UDim2.new(1, 0, 0, HEADER_H), BackgroundTransparency = 1, ZIndex = 5 }, win)
 	local logoBox = create("Frame", {
@@ -245,7 +188,6 @@ function ui.build()
 		ZIndex = 6,
 	}, header)
 	corner(logoBox, "small")
-	local logoGrad = gradient(logoBox, P.cyan, P.violet, 45)
 	local logoStroke = stroke(logoBox, P.ink, 1, 0.5)
 	local iconSrc = CONFIG.LogoImage
 	if type(iconSrc) ~= "string" or iconSrc == "" then
@@ -259,18 +201,7 @@ function ui.build()
 		logoGlyph = label(logoBox, { Size = UDim2.fromScale(1, 1), Text = "A", Font = Enum.Font.GothamBlack, TextSize = 18, TextColor3 = P.ink, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 7 })
 	end
 	local title = label(header, { Position = UDim2.fromOffset(60, 12), Size = UDim2.fromOffset(260, 20), Text = "Astro Hub", Font = Enum.Font.GothamBlack, TextSize = 17, ZIndex = 6 })
-	local sub = label(header, { Position = UDim2.fromOffset(60, 32), Size = UDim2.fromOffset(340, 13), Text = "Made with Love  ·  GUILD WARS", TextSize = 10, TextColor3 = P.dim, ZIndex = 6 })
-	local verPill = create("Frame", {
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -84, 0.5, 0),
-		Size = UDim2.fromOffset(60, 22),
-		BackgroundColor3 = P.row,
-		BorderSizePixel = 0,
-		ZIndex = 6,
-	}, header)
-	corner(verPill, "pill")
-	local verStroke = stroke(verPill, P.rowLine, 1, 0.5)
-	local verLabel = label(verPill, { Size = UDim2.fromScale(1, 1), Text = "v" .. CONFIG.Version, Font = Enum.Font.Code, TextSize = 10, TextColor3 = P.cyan, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 7 })
+	local sub = label(header, { Position = UDim2.fromOffset(60, 32), Size = UDim2.fromOffset(340, 13), Text = "GUILD WARS  ·  v" .. CONFIG.Version, TextSize = 10, TextColor3 = P.dim, ZIndex = 6 })
 	local themeBtn = create("TextButton", {
 		Name = "ThemeCycle",
 		AnchorPoint = Vector2.new(1, 0.5),
@@ -373,29 +304,13 @@ function ui.build()
 		winGrad.Color = seq(pal.bg1, pal.bg2)
 		winStroke.Color = pal.cardLine
 		winStroke.Transparency = pal.dark and 0.3 or 0.12
-		decorMono.Visible = pal.id == "mono"
-		decorAstro.Visible = pal.id == "astro"
-		decorNeon.Visible = pal.id == "neon"
-		decorFrost.Visible = pal.id == "frost"
-		monoMark.TextColor3 = pal.decor
-		orbA.BackgroundColor3 = pal.cyan
-		orbB.BackgroundColor3 = pal.violet
-		frostOrb.BackgroundColor3 = pal.cardLine
-		neonBar.BackgroundColor3 = pal.cyan
-		for _, line in ipairs(neonLines) do
-			line.BackgroundColor3 = pal.cyan
-		end
 		logoBox.BackgroundColor3 = pal.cyan
-		logoGrad.Color = seq(pal.cyan, pal.violet)
 		logoStroke.Color = pal.ink
 		if logoGlyph then
 			logoGlyph.TextColor3 = pal.ink
 		end
 		title.TextColor3 = pal.text
 		sub.TextColor3 = pal.dim
-		verPill.BackgroundColor3 = pal.row
-		verStroke.Color = pal.rowLine
-		verLabel.TextColor3 = pal.cyan
 		themeBtn.BackgroundColor3 = pal.row
 		themeStroke.Color = pal.rowLine
 		themeGlyph.TextColor3 = pal.cyan
