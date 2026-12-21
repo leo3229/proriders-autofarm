@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v6.1 · Teil 5/6 · Logik: Ziele, Aimbot, ESP, Status, Beenden
+--  ASTRO HUB · v6.2 · Teil 5/5 · Logik: Ziele, Aimbot, ESP, Status, Beenden
 -- ============================================================================
 
 local Players = game:GetService("Players")
@@ -93,65 +93,43 @@ local function isTeammate(player)
 	return ok and result == true
 end
 
-local function characterInfo(holder)
-	if not holder then
-		return nil
-	end
-	local char = holder.Character
-	if char == nil then
-		char = holder
-	end
-	if not char or not char:IsA("Model") or not char.Parent then
-		return nil
-	end
-	local hum = char:FindFirstChildOfClass("Humanoid")
-	if hum and hum.Health <= 0 then
-		return nil
-	end
-	local root = char:FindFirstChild("HumanoidRootPart")
-	if not (root and root:IsA("BasePart")) then
-		root = char.PrimaryPart
-	end
-	if not (root and root:IsA("BasePart")) then
-		root = char:FindFirstChildWhichIsA("BasePart")
-	end
-	if not root then
-		return nil
-	end
-	local head = char:FindFirstChild("Head")
-	if not (head and head:IsA("BasePart")) then
-		head = nil
-	end
-	return char, hum, root, head
-end
-
-
 local targets = {}
 local targetsAt = 0
 local targetsDirty = true
-local targetStats = { total = 0, force = 0 }
+local targetStats = { total = 0, force = 0, dead = 0, nochar = 0 }
 
 local function refreshTargets()
 	targetsDirty = false
 	targetsAt = os.clock()
 	local list = {}
-	local total, force = 0, 0
+	local total, force, dead, nochar = 0, 0, 0, 0
 	for _, player in ipairs(Players:GetPlayers()) do
 		if player ~= lp then
 			total += 1
-			local okC, char, hum, root, head = pcall(characterInfo, player)
+			local okC, char, hum, root, head, why = pcall(Astro.characterInfo, player)
+			if okC and char == nil and why == "kein Char" then
+				local model = Astro.findNamedCharacter(player)
+				if model then
+					okC, char, hum, root, head, why = pcall(Astro.characterInfo, model)
+				end
+			end
 			if okC and char then
 				if char:FindFirstChildOfClass("ForceField") then
 					force += 1
-				else
-					list[#list + 1] = { model = char, player = player, hum = hum, root = root, head = head }
 				end
+				list[#list + 1] = { model = char, player = player, hum = hum, root = root, head = head }
+			elseif why == "tot" then
+				dead += 1
+			else
+				nochar += 1
 			end
 		end
 	end
 	targets = list
 	targetStats.total = total
 	targetStats.force = force
+	targetStats.dead = dead
+	targetStats.nochar = nochar
 end
 
 local function getTargets(force)
@@ -176,7 +154,7 @@ local crossDot = create("Frame", { Name = "CrossDot", AnchorPoint = Vector2.new(
 corner(crossDot, 999)
 stroke(crossDot, Color3.fromRGB(0, 0, 0), 1, 0.35)
 
--- Wand-Check aus Teil 1 (Strahl vom Kopf, ueberspringt Spieler/NPCs, Glas, Deko)
+-- Wand-Check aus Teil 1
 local hasLineOfSight = Astro.hasLineOfSight
 
 local function aimPointFor(char, root, head, partName)
@@ -452,14 +430,21 @@ local function updateTargetEsp(target, cam, viewport, seen)
 			end
 			local topSp = cam:WorldToViewportPoint(Vector3.new(rootPos.X, topY, rootPos.Z))
 			local botSp = cam:WorldToViewportPoint(Vector3.new(rootPos.X, rootPos.Y - 2.8, rootPos.Z))
-			if topSp.Z > 0 and botSp.Z > 0 then
+			if topSp.Z > 0 and botSp.Z > 0 and botSp.Y > 0 and topSp.Y < viewport.Y then
 				local y1 = math.clamp(topSp.Y, 0, viewport.Y)
 				local y2 = math.clamp(botSp.Y, 0, viewport.Y)
 				local h = y2 - y1
 				local w = h * 0.5
+				if h < 10 then
+					-- Weite Ziele: Mindestgroesse, damit die Box sichtbar bleibt
+					h = 10
+					w = 5
+					y1 = math.clamp(y1, 0, math.max(0, viewport.Y - h))
+					y2 = y1 + h
+				end
 				local midX = (topSp.X + botSp.X) * 0.5
 				local left = midX - w * 0.5
-				if h >= 8 and w >= 6 and left < viewport.X and left + w > 0 then
+				if left < viewport.X and left + w > 0 then
 					box = { x = math.floor(left + 0.5), y = math.floor(y1 + 0.5), w = math.floor(w + 0.5), h = math.floor(h + 0.5), midX = midX, bottom = y2, dist = dist }
 				end
 			end
@@ -693,9 +678,10 @@ task.spawn(function()
 		if targetStats.force > 0 then
 			table.insert(parts, "ForceField: " .. targetStats.force)
 		end
-		if Astro.silentStatus then
-			table.insert(parts, Astro.silentStatus())
-		end
+		local missing = {}
+		if targetStats.dead > 0 then missing[#missing + 1] = "tot " .. targetStats.dead end
+		if targetStats.nochar > 0 then missing[#missing + 1] = "kein Char " .. targetStats.nochar end
+		if #missing > 0 then table.insert(parts, "Fehlt: " .. table.concat(missing, ", ")) end
 		if hasAim and aimState.name then
 			table.insert(parts, "Ziel: " .. aimState.name)
 		end
@@ -709,8 +695,6 @@ task.spawn(function()
 			fps = fps,
 			aimOn = State.aimOn,
 			espOn = State.espOn,
-			silentOn = State.silentOn,
-			silentStatus = (Astro.silentStatus and Astro.silentStatus()) or "",
 		})
 	end
 end)
@@ -722,11 +706,6 @@ end
 
 local function unload()
 	alive = false
-	pcall(function()
-		if Astro.uninstallSilent then
-			Astro.uninstallSilent()
-		end
-	end)
 	pcall(function()
 		RunService:UnbindFromRenderStep(AIM_STEP)
 	end)
