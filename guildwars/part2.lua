@@ -431,7 +431,7 @@ end
 local function makeButton(parent, cfg)
 	local accent = cfg.Color or P.cyan
 	local btn = create("TextButton", {
-		Name = "Button_" .. tostring(cfg.Id or cfg.Title or "action"),
+		Name = "Btn_" .. tostring(cfg.Id or cfg.Title or "action"),
 		Size = UDim2.new(1, 0, 0, 36),
 		BackgroundColor3 = accent,
 		BorderSizePixel = 0,
