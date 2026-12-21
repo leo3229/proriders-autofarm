@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v6.2 · Teil 5/5 · Logik: Ziele, Aimbot, ESP, Status, Beenden
+--  ASTRO HUB · v7.0 · Teil 5/5 · Logik: Ziele, Aimbot, ESP, Status, Beenden
 -- ============================================================================
 
 local Players = game:GetService("Players")
@@ -20,15 +20,7 @@ local GOOD = P.green
 local BAD = P.red
 local ENEMY = Color3.fromRGB(255, 92, 116)
 local ALLY = P.cyan
-local LINE = Color3.fromRGB(46, 54, 82)
-
-local function stroke(parent, color, thickness, transparency)
-	return create("UIStroke", {
-		Color = color or LINE,
-		Thickness = thickness or 1,
-		Transparency = transparency or 0.2,
-	}, parent)
-end
+local stroke = Astro.stroke
 
 local lastError = nil
 
@@ -179,7 +171,7 @@ local function clearAimState()
 	aimState.model, aimState.name, aimState.point, aimState.px = nil, nil, nil, nil
 end
 
-local aimScan = { field = 0, wall = 0 }
+local aimScan = { field = 0, wall = 0, hold = true }
 
 local function findAimTarget(cam, viewport)
 	local centerX, centerY = viewport.X * 0.5, viewport.Y * 0.5
@@ -268,8 +260,9 @@ local function stepAimbot(dt)
 
 	local holdOk = true
 	if State.aimHold then
-		holdOk = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+		holdOk = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) or Astro.aimHeld == true
 	end
+	aimScan.hold = holdOk
 	if not State.aimOn or not holdOk then
 		clearAimState()
 		return
@@ -667,14 +660,25 @@ task.spawn(function()
 			Astro.setFps(fps)
 		end
 		local hasAim = aimState.model ~= nil and aimState.model.Parent ~= nil
+		local aimText = "AUS"
+		if State.aimOn then
+			if aimScan.hold then
+				aimText = "AN (" .. aimScan.field .. " Feld, " .. aimScan.wall .. " Wand)"
+			else
+				aimText = "AN · halten"
+			end
+		end
 		local parts = {
 			"v" .. Astro.CONFIG.Version,
 			"Spieler: " .. tostring(playerTargets) .. "/" .. tostring(targetStats.total),
 			"ESP-Ziele: " .. tostring(visibleEnemies),
-			"Aimbot: " .. (if State.aimOn then "AN" else "AUS") .. (if State.aimOn then " (" .. aimScan.field .. " Feld, " .. aimScan.wall .. " Wand)" else ""),
+			"Aimbot: " .. aimText,
 			"ESP: " .. (if State.espOn then "AN" else "AUS"),
 			"FPS: " .. tostring(fps),
 		}
+		if Astro.isTouch then
+			table.insert(parts, "Mobil")
+		end
 		if targetStats.force > 0 then
 			table.insert(parts, "ForceField: " .. targetStats.force)
 		end
