@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v8.3 · Teil 7/7 · Char-Suche, Textkarten, Spieler-Events, Status, Start, Ende
+--  ASTRO HUB · v8.4 · Teil 7/7 · Char-Suche, Textkarten, Spieler-Events, Status, Start, Ende
 -- ============================================================================
 
 -- Charakter-Modelle im Workspace finden, auch wenn player.Character (noch) leer
