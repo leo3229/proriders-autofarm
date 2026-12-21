@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v8.0 · Teil 4/7 · Tabs (Main, Aimbot, ESP, Design, Optionen)
+--  ASTRO HUB · v8.1 · Teil 4/7 · Tabs (Main, Aimbot, ESP, Design, Optionen)
 -- ============================================================================
 
 local refs = Astro.uiRefs
@@ -214,14 +214,14 @@ local function buildMain(tab)
 		Badge = planText,
 		BadgeRole = isPremium and "amber" or "cyan",
 	})
-	profile:Paragraph({
+	Astro.serverPara = profile:Paragraph({
 		Title = "Server",
 		Desc = tostring(#Players:GetPlayers()) .. " Spieler im Server  ·  FFA ohne Teams  ·  " .. ((game.Name ~= "" and game.Name) or "Roblox"),
 	})
 
 	local dash = tab:Section({
 		Title = "Dashboard",
-		Desc = "Live-Werte, aktualisieren sich automatisch",
+		Desc = "Live-Werte, aktualisieren sich automatisch · Spieler = erfasste/andere",
 		Opened = true,
 	})
 	local tiles = dash:Tiles({
@@ -247,8 +247,11 @@ local function buildMain(tab)
 	})
 	Astro.onStats(function(stats)
 		tiles:SetValue(1, tostring(stats.fps or "–"))
-		tiles:SetValue(2, tostring(stats.players or "–"))
+		tiles:SetValue(2, tostring(stats.tracked or stats.players or "–") .. "/" .. tostring(stats.total or "–"))
 		tiles:SetValue(3, tostring(stats.targets or "–"))
+		if Astro.serverPara and Astro.serverText then
+			Astro.serverPara:SetDesc(Astro.serverText(stats))
+		end
 		local aimText = "Kein Ziel im Sichtfeld"
 		if stats.aimTarget and stats.aimTarget ~= "" then
 			aimText = stats.aimTarget
