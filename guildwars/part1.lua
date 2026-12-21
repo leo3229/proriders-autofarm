@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v5.0 · GUILD WARS
+--  ASTRO HUB · v6.0 · GUILD WARS
 --  Teil 1/6 · Kern, Konfiguration, Bild-Helfer, Overlay (FPS + Toggle)
 -- ============================================================================
 
@@ -13,6 +13,7 @@ end
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
+local TweenService = game:GetService("TweenService")
 local lp = Players.LocalPlayer
 
 -- Eigenes Logo hier eintragen: "rbxassetid://1234567890" oder "https://…"
@@ -23,7 +24,7 @@ local CONFIG = {
 	LogoImage = "",
 	ToggleImage = "",
 	ToggleSize = 58,
-	Version = "5.0",
+	Version = "6.0",
 }
 
 local DEFAULTS = {
@@ -31,16 +32,16 @@ local DEFAULTS = {
 	aimHold = false,
 	aimCircle = true,
 	aimCross = true,
-	aimFov = 160,
-	aimSmooth = 0.22,
-	aimRange = 800,
+	aimFov = 220,
+	aimSmooth = 0.16,
+	aimRange = 900,
 	aimPart = "Kopf",
 	aimTeam = false,
 	aimWall = false,
 	aimPredict = 0.05,
 	silentOn = true,
 	silentFov = 220,
-	silentRange = 700,
+	silentRange = 800,
 	silentPart = "Kopf",
 	silentWall = false,
 	silentTeam = false,
@@ -75,22 +76,25 @@ local Astro = {
 
 local PALETTE = {
 	cyan = Color3.fromRGB(92, 200, 255),
+	cyanHi = Color3.fromRGB(164, 232, 255),
 	violet = Color3.fromRGB(139, 124, 255),
+	violetHi = Color3.fromRGB(184, 164, 255),
 	green = Color3.fromRGB(84, 230, 160),
 	amber = Color3.fromRGB(255, 196, 92),
 	red = Color3.fromRGB(255, 96, 116),
+	pink = Color3.fromRGB(255, 122, 222),
 	text = Color3.fromRGB(240, 244, 255),
 	dim = Color3.fromRGB(150, 162, 196),
-	ink = Color3.fromRGB(10, 14, 28),
-	bg0 = Color3.fromRGB(8, 11, 24),
-	bg1 = Color3.fromRGB(15, 20, 44),
-	bg2 = Color3.fromRGB(28, 19, 62),
-	card = Color3.fromRGB(18, 25, 52),
+	ink = Color3.fromRGB(8, 10, 22),
+	bg0 = Color3.fromRGB(7, 10, 22),
+	bg1 = Color3.fromRGB(13, 18, 40),
+	bg2 = Color3.fromRGB(24, 17, 56),
+	card = Color3.fromRGB(17, 24, 50),
 	cardLine = Color3.fromRGB(56, 72, 126),
 	row = Color3.fromRGB(24, 32, 64),
 	rowHover = Color3.fromRGB(33, 43, 84),
 	rowLine = Color3.fromRGB(42, 54, 98),
-	track = Color3.fromRGB(30, 40, 78),
+	track = Color3.fromRGB(28, 38, 74),
 }
 Astro.PALETTE = PALETTE
 
@@ -158,6 +162,20 @@ local function newScreenGui(name, order)
 	return gui
 end
 
+function Astro.tween(obj, time, props, style, dir)
+	if not TweenService then
+		return false
+	end
+	local ok, tw = pcall(function()
+		return TweenService:Create(obj, TweenInfo.new(time or 0.15, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), props)
+	end)
+	if ok and tw then
+		tw:Play()
+		return true
+	end
+	return false
+end
+
 Astro.create = create
 Astro.corner = corner
 Astro.stroke = stroke
@@ -215,28 +233,47 @@ end
 local fpsPill = create("Frame", {
 	Name = "FpsPill",
 	AnchorPoint = Vector2.new(0.5, 0),
-	Size = UDim2.fromOffset(92, 26),
+	Size = UDim2.fromOffset(128, 28),
 	Position = UDim2.new(0.5, 0, 0, 10),
 	BackgroundColor3 = PALETTE.bg0,
-	BackgroundTransparency = 0.12,
+	BackgroundTransparency = 0.06,
 	BorderSizePixel = 0,
 }, overlayGui)
 corner(fpsPill, 999)
+gradient(fpsPill, PALETTE.bg1, PALETTE.bg0, 90)
 local fpsScale = create("UIScale", { Scale = 1 }, fpsPill)
-local fpsStroke = stroke(fpsPill, PALETTE.cyan, 1, 0.6)
+local fpsStroke = stroke(fpsPill, PALETTE.cyan, 1, 0.5)
+local fpsGlow = create("Frame", {
+	Size = UDim2.fromOffset(12, 12),
+	Position = UDim2.new(0, 11, 0.5, -6),
+	BackgroundColor3 = PALETTE.green,
+	BackgroundTransparency = 0.82,
+	BorderSizePixel = 0,
+}, fpsPill)
+corner(fpsGlow, 999)
 local fpsDot = create("Frame", {
 	Size = UDim2.fromOffset(6, 6),
-	Position = UDim2.new(0, 13, 0.5, -3),
+	Position = UDim2.new(0, 14, 0.5, -3),
 	BackgroundColor3 = PALETTE.green,
 	BorderSizePixel = 0,
 }, fpsPill)
 corner(fpsDot, 999)
 local fpsLabel = label(fpsPill, {
-	Position = UDim2.fromOffset(25, 0),
-	Size = UDim2.new(1, -32, 1, 0),
+	Position = UDim2.fromOffset(27, 0),
+	Size = UDim2.new(1, -74, 1, 0),
 	Text = "60 FPS",
 	Font = Enum.Font.GothamBold,
 	TextSize = 12,
+})
+label(fpsPill, {
+	AnchorPoint = Vector2.new(1, 0.5),
+	Position = UDim2.new(1, -12, 0.5, 0),
+	Size = UDim2.fromOffset(46, 12),
+	Text = "ASTRO",
+	Font = Enum.Font.GothamBlack,
+	TextSize = 9,
+	TextColor3 = PALETTE.violet,
+	TextXAlignment = Enum.TextXAlignment.Right,
 })
 
 local FPS_GOOD = PALETTE.green
@@ -263,6 +300,7 @@ function Astro.setFps(value)
 		if color ~= lastFpsColor then
 			lastFpsColor = color
 			fpsDot.BackgroundColor3 = color
+			fpsGlow.BackgroundColor3 = color
 			fpsStroke.Color = color
 		end
 	end)
@@ -280,7 +318,16 @@ local toggle = create("Frame", {
 corner(toggle, 999)
 local toggleScale = create("UIScale", { Scale = 1 }, toggle)
 gradient(toggle, PALETTE.cyan, PALETTE.violet, 45)
-stroke(toggle, Color3.fromRGB(255, 255, 255), 1.5, 0.55)
+stroke(toggle, Color3.fromRGB(255, 255, 255), 1.5, 0.45)
+local toggleShine = create("Frame", {
+	Size = UDim2.new(0.56, 0, 0.2, 0),
+	Position = UDim2.new(0.16, 0, 0.14, 0),
+	Rotation = -18,
+	BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+	BackgroundTransparency = 0.72,
+	BorderSizePixel = 0,
+}, toggle)
+corner(toggleShine, 999)
 local toggleGlyph = label(toggle, {
 	Size = UDim2.fromScale(1, 1),
 	Text = "A",
@@ -315,6 +362,7 @@ local function applyToggleImage()
 	toggleImage.Image = resolved
 	toggleImage.Visible = true
 	toggleGlyph.Visible = false
+	toggleShine.Visible = false
 end
 pcall(applyToggleImage)
 
@@ -364,6 +412,7 @@ do
 			moved = false
 			startPos = togglePos or Vector2.new(0, 0)
 			startInput = input.Position
+			pcall(Astro.tween, toggleScale, 0.1, { Scale = layoutScale * 0.92 })
 		end
 	end)
 	UserInputService.InputChanged:Connect(function(input)
@@ -389,6 +438,7 @@ do
 		local kind = input.UserInputType
 		if kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch then
 			dragging = false
+			pcall(Astro.tween, toggleScale, 0.14, { Scale = layoutScale }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 			if not moved and Astro.toggleWindow then
 				pcall(Astro.toggleWindow)
 			end
