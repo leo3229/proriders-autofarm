@@ -1,6 +1,6 @@
 -- ============================================================================
---  ASTRO HUB · v6.1 · GUILD WARS
---  Teil 1/6 · Kern, Konfiguration, Bild-Helfer, Overlay (FPS + Toggle)
+--  ASTRO HUB · v6.2 · GUILD WARS
+--  Teil 1/5 · Kern, Konfiguration, Bild-Helfer, Overlay (FPS + Toggle)
 -- ============================================================================
 
 if type(getgenv) == "function" then
@@ -24,7 +24,7 @@ local CONFIG = {
 	LogoImage = "",
 	ToggleImage = "",
 	ToggleSize = 58,
-	Version = "6.1",
+	Version = "6.2",
 }
 
 local DEFAULTS = {
@@ -34,17 +34,11 @@ local DEFAULTS = {
 	aimCross = true,
 	aimFov = 220,
 	aimSmooth = 0.16,
-	aimRange = 900,
+	aimRange = 5000,
 	aimPart = "Kopf",
 	aimTeam = false,
 	aimWall = true,
 	aimPredict = 0.05,
-	silentOn = true,
-	silentFov = 220,
-	silentRange = 800,
-	silentPart = "Kopf",
-	silentWall = true,
-	silentTeam = false,
 	espOn = true,
 	espTeam = false,
 	espBox = true,
@@ -53,7 +47,7 @@ local DEFAULTS = {
 	espName = true,
 	espTracer = true,
 	espGlow = false,
-	espDist = 900,
+	espDist = 5000,
 }
 
 local State = {}
@@ -226,6 +220,60 @@ function Astro.resolveImage(src, hint)
 	end
 	warn("[Astro Hub] Bild konnte nicht geladen werden: " .. tostring(path))
 	return nil
+end
+
+-- Spieler-Charakter finden ------------------------------------------------------
+
+-- Liefert: char, hum, root, head · bei Fehlschlag nil, nil, nil, nil, Grund
+function Astro.characterInfo(holder)
+	if not holder then
+		return nil, nil, nil, nil, "kein Char"
+	end
+	local char = holder.Character
+	if char == nil then
+		char = holder
+	end
+	if not char or not char:IsA("Model") or not char.Parent then
+		return nil, nil, nil, nil, "kein Char"
+	end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if hum and hum.Health <= 0 then
+		return nil, nil, nil, nil, "tot"
+	end
+	local root = char:FindFirstChild("HumanoidRootPart")
+	if not (root and root:IsA("BasePart")) then
+		root = char.PrimaryPart
+	end
+	if not (root and root:IsA("BasePart")) then
+		root = char:FindFirstChildWhichIsA("BasePart")
+	end
+	if not root then
+		return nil, nil, nil, nil, "kein Root"
+	end
+	local head = char:FindFirstChild("Head")
+	if not (head and head:IsA("BasePart")) then
+		head = nil
+	end
+	return char, hum, root, head
+end
+
+-- Ersatz, falls player.Character (noch) leer ist: Modell mit Spielernamen suchen
+function Astro.findNamedCharacter(player)
+	local ok, model = pcall(function()
+		local direct = Workspace:FindFirstChild(player.Name)
+		if direct and direct:IsA("Model") then
+			return direct
+		end
+		for _, folderName in ipairs({ "Players", "Joueurs", "Characters", "Personnages" }) do
+			local folder = Workspace:FindFirstChild(folderName)
+			local child = folder and folder:FindFirstChild(player.Name)
+			if child and child:IsA("Model") then
+				return child
+			end
+		end
+		return nil
+	end)
+	return ok and model or nil
 end
 
 -- Sichtlinie (Wand-Check) -------------------------------------------------------
