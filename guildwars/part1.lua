@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v6.0 · GUILD WARS
+--  ASTRO HUB · v6.1 · GUILD WARS
 --  Teil 1/6 · Kern, Konfiguration, Bild-Helfer, Overlay (FPS + Toggle)
 -- ============================================================================
 
@@ -24,7 +24,7 @@ local CONFIG = {
 	LogoImage = "",
 	ToggleImage = "",
 	ToggleSize = 58,
-	Version = "6.0",
+	Version = "6.1",
 }
 
 local DEFAULTS = {
@@ -37,13 +37,13 @@ local DEFAULTS = {
 	aimRange = 900,
 	aimPart = "Kopf",
 	aimTeam = false,
-	aimWall = false,
+	aimWall = true,
 	aimPredict = 0.05,
 	silentOn = true,
 	silentFov = 220,
 	silentRange = 800,
 	silentPart = "Kopf",
-	silentWall = false,
+	silentWall = true,
 	silentTeam = false,
 	espOn = true,
 	espTeam = false,
@@ -227,6 +227,130 @@ function Astro.resolveImage(src, hint)
 	warn("[Astro Hub] Bild konnte nicht geladen werden: " .. tostring(path))
 	return nil
 end
+
+-- Sichtlinie (Wand-Check) -------------------------------------------------------
+-- Strahl vom eigenen Kopf zum Zielpunkt. Nur echte, undurchsichtige Waende
+-- blockieren. Spieler-/NPC-Modelle, Glas, Deko, unsichtbare Teile und
+-- Kamerateile werden uebersprungen (sonst blockieren Zombies, Hitboxen oder
+-- Zonen die Sicht und kaum ein Gegner waere anvisierbar).
+
+local rayParams = RaycastParams.new()
+pcall(function()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+end)
+pcall(function()
+	rayParams.IgnoreWater = true
+end)
+
+local function bodyModelOf(inst)
+	local cur = inst
+	for _ = 1, 8 do
+		cur = cur.Parent
+		if cur == nil then
+			return nil
+		end
+		if cur:IsA("Model") and (Players:GetPlayerFromCharacter(cur) ~= nil or cur:FindFirstChildOfClass("Humanoid") ~= nil) then
+			return cur
+		end
+	end
+	return nil
+end
+
+-- "wall" = blockiert, "body" = Charakter/NPC, "skip" = Deko/Glas/Kamera
+local function classifyHit(inst, cam)
+	local ok, kind = pcall(function()
+		if not inst:IsA("BasePart") then
+			return "wall"
+		end
+		if cam and inst:IsDescendantOf(cam) then
+			return "skip"
+		end
+		if (tonumber(inst.Transparency) or 0) >= 0.85 then
+			return "skip"
+		end
+		if bodyModelOf(inst) then
+			return "body"
+		end
+		return "wall"
+	end)
+	if ok then
+		return kind
+	end
+	return "wall"
+end
+
+local function eyePosition(hint)
+	local ok, pos = pcall(function()
+		local char = lp.Character
+		if not char then
+			return nil
+		end
+		local head = char:FindFirstChild("Head")
+		if head and head:IsA("BasePart") then
+			return head.Position
+		end
+		local root = char:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			return root.Position
+		end
+		return nil
+	end)
+	if ok and pos then
+		return pos
+	end
+	return hint
+end
+
+-- hintPos ist der Ersatz-Ursprung (z. B. Kamera), falls der Kopf fehlt.
+function Astro.hasLineOfSight(hintPos, targetPos, targetChar)
+	local origin = eyePosition(hintPos)
+	local delta = targetPos - origin
+	local dist = delta.Magnitude
+	if dist < 0.05 then
+		return true
+	end
+	local dir = delta / dist
+	local cam = Workspace.CurrentCamera
+	local ignore = {}
+	if lp.Character then
+		table.insert(ignore, lp.Character)
+	end
+	if targetChar then
+		table.insert(ignore, targetChar)
+	end
+	for _ = 1, 8 do
+		rayParams.FilterDescendantsInstances = ignore
+		local ok, hit = pcall(Workspace.Raycast, Workspace, origin, dir * dist, rayParams)
+		if not ok then
+			return true
+		end
+		if hit == nil or hit.Instance == nil then
+			return true
+		end
+		local inst = hit.Instance
+		local kind = classifyHit(inst, cam)
+		if kind == "wall" then
+			return false
+		end
+		local skip = inst
+		if kind == "body" then
+			skip = bodyModelOf(inst) or inst
+		end
+		local already = false
+		for _, v in ipairs(ignore) do
+			if v == skip then
+				already = true
+				break
+			end
+		end
+		if already then
+			return true
+		end
+		table.insert(ignore, skip)
+	end
+	return true
+end
+
 
 -- FPS-Anzeige (immer sichtbar) -------------------------------------------------
 
