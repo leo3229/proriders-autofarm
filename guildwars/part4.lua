@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v5.0 · Teil 4/6 · Tabs (Main, Aimbot, ESP, Optionen) + Mount
+--  ASTRO HUB · v6.0 · Teil 4/6 · Tabs (Main, Aimbot, Silent, ESP, Optionen)
 -- ============================================================================
 
 local Players = game:GetService("Players")
@@ -125,39 +125,35 @@ local function buildMain(tab)
 	})
 	profile:Paragraph({
 		Title = titleName,
-		Desc = "User-ID: " .. userId .. "  ·  Plan: " .. planText,
+		Desc = "User-ID: " .. userId .. "  ·  Account: " .. tostring(lp.AccountAge) .. " Tage",
 		Image = "rbxthumb://type=AvatarHeadShot&id=" .. userId .. "&w=150&h=150",
-		ImageSize = 40,
+		ImageSize = 42,
+		Badge = planText,
+		BadgeColor = isPremium and P.amber or P.cyan,
 	})
 	profile:Paragraph({
-		Title = "Plan / Mitgliedschaft",
-		Desc = planText .. "   ·   Status: Online",
+		Title = "Server",
+		Desc = tostring(#Players:GetPlayers()) .. " Spieler im Server  ·  FFA ohne Teams  ·  " .. ((game.Name ~= "" and game.Name) or "Roblox"),
 	})
-	profile:Paragraph({
-		Title = "User-ID",
-		Desc = userId,
+
+	local dash = tab:Section({
+		Title = "Dashboard",
+		Desc = "Live-Werte, aktualisieren sich automatisch",
+		Opened = true,
 	})
-	profile:Paragraph({
-		Title = "Account-Alter",
-		Desc = tostring(lp.AccountAge) .. " Tage",
-	})
-	profile:Paragraph({
-		Title = "Spieler im Server",
-		Desc = tostring(#Players:GetPlayers()),
-	})
-	profile:Paragraph({
-		Title = "Spiel",
-		Desc = (game.Name ~= "" and game.Name) or "Roblox",
+	local tiles = dash:Tiles({
+		Items = {
+			{ Title = "FPS", Value = "–", Color = P.green },
+			{ Title = "Spieler", Value = "–", Color = P.cyan },
+			{ Title = "ESP-Ziele", Value = "–", Color = P.violet },
+			{ Title = "Silent", Value = "AN", Color = P.amber },
+		},
 	})
 
 	local live = tab:Section({
 		Title = "Live-Status",
-		Desc = "Aktualisiert sich automatisch",
+		Desc = "Ziel, Leistung und Silent Aim",
 		Opened = true,
-	})
-	local liveServer = live:Paragraph({
-		Title = "Server & Ziele",
-		Desc = "Spieler: –  ·  ESP-Ziele: –",
 	})
 	local liveAim = live:Paragraph({
 		Title = "Aktives Ziel",
@@ -167,10 +163,15 @@ local function buildMain(tab)
 		Title = "Leistung",
 		Desc = "FPS: –",
 	})
+	local liveSilent = live:Paragraph({
+		Title = "Silent Aim",
+		Desc = "–",
+	})
 	Astro.onStats(function(stats)
-		if liveServer.SetDesc then
-			liveServer:SetDesc("Spieler: " .. tostring(stats.players) .. "  ·  ESP-Ziele: " .. tostring(stats.targets))
-		end
+		tiles:SetValue(1, tostring(stats.fps or "–"))
+		tiles:SetValue(2, tostring(stats.players or "–"))
+		tiles:SetValue(3, tostring(stats.targets or "–"))
+		tiles:SetValue(4, stats.silentOn and "AN" or "AUS")
 		if liveAim.SetDesc then
 			local aimText = "Kein Ziel im Sichtfeld"
 			if stats.aimTarget and stats.aimTarget ~= "" then
@@ -182,7 +183,10 @@ local function buildMain(tab)
 			liveAim:SetDesc(aimText)
 		end
 		if livePerf.SetDesc then
-			livePerf:SetDesc("FPS: " .. tostring(stats.fps) .. "  ·  Aimbot: " .. (stats.aimOn and "AN" or "AUS") .. "  ·  ESP: " .. (stats.espOn and "AN" or "AUS"))
+			livePerf:SetDesc("FPS: " .. tostring(stats.fps or "–") .. "  ·  Aimbot: " .. (stats.aimOn and "AN" or "AUS") .. "  ·  ESP: " .. (stats.espOn and "AN" or "AUS"))
+		end
+		if liveSilent.SetDesc and stats.silentStatus and stats.silentStatus ~= "" then
+			liveSilent:SetDesc(stats.silentStatus)
 		end
 	end)
 
@@ -193,7 +197,7 @@ local function buildMain(tab)
 	})
 	addToggle(quick, "Aimbot an/aus", "Kamera zieht zum nächsten Ziel", "aimOn")
 	addToggle(quick, "Silent Aim an/aus", "Schüsse werden aufs Ziel im Silent-Feld umgelenkt", "silentOn")
-	addToggle(quick, "ESP an/aus", "Kisten, Namen, Linien & Leuchten", "espOn")
+	addToggle(quick, "ESP an/aus", "Kisten, Balken, Namen, Linien & Leuchten", "espOn")
 
 	local about = tab:Section({
 		Title = "Über Astro Hub",
@@ -224,23 +228,11 @@ local function buildAimbot(tab)
 		Desc = "FOV in Pixeln bei 720p · Glättung 0.05 = sehr schnell, 1 = langsam · Vorhalt = Vorhersage",
 		Opened = true,
 	})
-	addSlider(s2, "Sichtfeld (FOV)", "aimFov", 30, 500, 5)
+	addSlider(s2, "Sichtfeld (FOV)", "aimFov", 30, 600, 5)
 	addSlider(s2, "Glättung", "aimSmooth", 0.05, 1, 0.05)
 	addSlider(s2, "Reichweite", "aimRange", 50, 1500, 25)
 	addDropdown(s2, "Zielpunkt", "aimPart", { "Kopf", "Brust", "Körper" })
 	addSlider(s2, "Vorhalt (Sekunden)", "aimPredict", 0, 0.25, 0.01)
-
-	local sS = tab:Section({
-		Title = "Silent Aim",
-		Desc = "Lenkt TirArme-Schüsse aufs Ziel um · Kamera muss nicht zielen",
-		Opened = true,
-	})
-	addToggle(sS, "Silent Aim an", "Jeder Schuss bekommt das Ziel im Silent-Feld", "silentOn")
-	addSlider(sS, "Silent-Feld (FOV)", "silentFov", 30, 600, 10)
-	addSlider(sS, "Silent-Reichweite", "silentRange", 50, 1500, 25)
-	addDropdown(sS, "Silent-Zielpunkt", "silentPart", { "Kopf", "Brust", "Körper" })
-	addToggle(sS, "Sichtlinie prüfen (Wand-Check)", nil, "silentWall")
-	addToggle(sS, "Nur Gegner (Team-Prüfung)", "Standardmäßig aus", "silentTeam")
 
 	local s3 = tab:Section({
 		Title = "Filter",
@@ -248,6 +240,59 @@ local function buildAimbot(tab)
 	})
 	addToggle(s3, "Nur Gegner (Team-Prüfung)", "Standardmäßig aus", "aimTeam")
 	addToggle(s3, "Sichtlinie prüfen (Wand-Check)", nil, "aimWall")
+
+	local s4 = tab:Section({
+		Title = "Info",
+		Opened = true,
+	})
+	s4:Paragraph({
+		Title = "So zielt der Aimbot",
+		Desc = "Er sucht den Spieler, der dem Fadenkreuz am nächsten ist (im Kreis), und zieht die Kamera weich dorthin. Vorhalt rechnet die Bewegung des Ziels ein. Der Aimbot ändert nur die Kamera.",
+	})
+end
+
+-- Tab: Silent Aim ------------------------------------------------------------------
+
+local function buildSilent(tab)
+	local s1 = tab:Section({
+		Title = "Silent Aim",
+		Desc = "Lenkt Schüsse aufs Ziel um · die Kamera muss nicht zielen",
+		Opened = true,
+	})
+	addToggle(s1, "Silent Aim an", "Jeder Schuss bekommt das Ziel im Silent-Feld", "silentOn")
+	addSlider(s1, "Silent-Feld (FOV)", "silentFov", 30, 600, 10)
+	addSlider(s1, "Silent-Reichweite", "silentRange", 50, 1500, 25)
+	addDropdown(s1, "Silent-Zielpunkt", "silentPart", { "Kopf", "Brust", "Körper" })
+	addToggle(s1, "Sichtlinie prüfen (Wand-Check)", nil, "silentWall")
+	addToggle(s1, "Nur Gegner (Team-Prüfung)", "Standardmäßig aus", "silentTeam")
+
+	local s2 = tab:Section({
+		Title = "Status",
+		Desc = "Was der Hook zuletzt gemacht hat",
+		Opened = true,
+	})
+	local silentLive = s2:Paragraph({
+		Title = "Letzter Schuss",
+		Desc = "wartet auf Schuss",
+	})
+	Astro.onStats(function(stats)
+		if silentLive.SetDesc and stats.silentStatus and stats.silentStatus ~= "" then
+			silentLive:SetDesc(stats.silentStatus)
+		end
+	end)
+
+	local s3 = tab:Section({
+		Title = "So funktioniert's",
+		Opened = true,
+	})
+	s3:Paragraph({
+		Title = "Drei Wege gleichzeitig",
+		Desc = "Der Hook hängt sich an die Schuss- und Treffer-Remotes (TirArme, ToucheArme, Roquette, CouteauLancer, CoupPoing, StandTirHit) und an den Raycast des Spiels. Er erkennt selbst, ob ein Vektor Ursprung, Richtung oder Zielpunkt ist, und schreibt ihn auf das Ziel im Silent-Feld um.",
+	})
+	s3:Paragraph({
+		Title = "Wenn nichts passiert",
+		Desc = "Schau auf 'Letzter Schuss': 'kein Ziel im Silent-Feld' = FOV größer stellen. 'Format? …' = das Spiel nutzt ein anderes Argument-Format – dann unter Optionen → Diagnose auf 'Diagnose kopieren' tippen und die Zeile schicken.",
+	})
 end
 
 -- Tab: ESP -------------------------------------------------------------------------
@@ -329,6 +374,18 @@ local function buildSettings(tab)
 	end
 	Astro.setDiag(Astro.status.diag)
 	s3:Button({
+		Title = "Diagnose kopieren",
+		Id = "diagCopy",
+		Callback = function()
+			if type(setclipboard) == "function" then
+				pcall(setclipboard, Astro.status.diag)
+				Astro.notify("Diagnose", "In die Zwischenablage kopiert – einfach einfügen und schicken.", P.green)
+			else
+				Astro.notify("Diagnose", "setclipboard fehlt – 'Als Meldung anzeigen' nutzen.", P.amber)
+			end
+		end,
+	})
+	s3:Button({
 		Title = "Diagnose als Meldung anzeigen",
 		Id = "diag",
 		Callback = function()
@@ -342,13 +399,14 @@ local function buildSettings(tab)
 	})
 	s4:Paragraph({
 		Title = "Astro Hub v" .. CONFIG.Version,
-		Desc = "Eigenes UI ohne externe Bibliothek · Profil, Aimbot mit Vorhalt, Silent Aim und ESP.",
+		Desc = "Eigenes UI ohne externe Bibliothek · Dashboard, Aimbot mit Vorhalt, Silent Aim mit drei Hook-Ebenen und ESP.",
 	})
 end
 
-Astro.registerTab({ id = "main", title = "Main", glyph = "👤", build = buildMain })
-Astro.registerTab({ id = "aimbot", title = "Aimbot", glyph = "🎯", build = buildAimbot })
-Astro.registerTab({ id = "esp", title = "ESP", glyph = "👁", build = buildEsp })
+Astro.registerTab({ id = "main", title = "Main", glyph = "◈", build = buildMain })
+Astro.registerTab({ id = "aimbot", title = "Aimbot", glyph = "◎", build = buildAimbot })
+Astro.registerTab({ id = "silent", title = "Silent Aim", glyph = "✦", build = buildSilent })
+Astro.registerTab({ id = "esp", title = "ESP", glyph = "◉", build = buildEsp })
 Astro.registerTab({ id = "settings", title = "Optionen", glyph = "⚙", build = buildSettings })
 
 function Astro.mount()
