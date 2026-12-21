@@ -1,11 +1,13 @@
 -- ============================================================================
---  ASTRO HUB · v6.0 · Teil 3/6 · Fenster, Tabs, Layout, Hinweise
+--  ASTRO HUB · v7.0 · Teil 3/5 · Fenster, Tabs, Layout, Hinweise
 -- ============================================================================
+
+local TOUCH = Astro.isTouch == true
 
 function ui.refreshLayout()
 	local cam = Workspace.CurrentCamera
 	local vp = (cam and cam.ViewportSize) or Vector2.new(1280, 720)
-	local s = math.clamp(math.min(vp.X / 720, vp.Y / 500), 0.55, 1.02)
+	local s = math.clamp(math.min(vp.X / 700, vp.Y / 490), 0.5, 1.02)
 	ui.baseScale = s
 	if ui.scale then
 		ui.scale.Scale = s
@@ -32,9 +34,10 @@ function ui.selectTab(id)
 end
 
 function ui.addTab(def, index)
+	local tabH = TOUCH and 42 or 36
 	local btn = create("TextButton", {
 		Name = "TabBtn_" .. def.id,
-		Size = UDim2.new(1, 0, 0, 36),
+		Size = UDim2.new(1, 0, 0, tabH),
 		BackgroundColor3 = P.rowHover,
 		BackgroundTransparency = 1,
 		Text = "",
@@ -45,7 +48,7 @@ function ui.addTab(def, index)
 	local btnStroke = stroke(btn, P.cyan, 1, 1)
 	local accent = create("Frame", {
 		Size = UDim2.fromOffset(3, 16),
-		Position = UDim2.fromOffset(0, 10),
+		Position = UDim2.fromOffset(0, TOUCH and 13 or 10),
 		BackgroundColor3 = P.cyan,
 		BorderSizePixel = 0,
 		Visible = false,
@@ -54,7 +57,7 @@ function ui.addTab(def, index)
 	gradient(accent, P.cyan, P.violet, 90)
 	local glyph = label(btn, {
 		Position = UDim2.fromOffset(11, 0),
-		Size = UDim2.fromOffset(20, 36),
+		Size = UDim2.fromOffset(20, tabH),
 		Text = def.glyph or "•",
 		TextSize = 14,
 		TextXAlignment = Enum.TextXAlignment.Center,
@@ -91,7 +94,7 @@ function ui.addTab(def, index)
 		BorderSizePixel = 0,
 		CanvasSize = UDim2.new(0, 0, 0, 0),
 		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ScrollBarThickness = 3,
+		ScrollBarThickness = TOUCH and 4 or 3,
 		ScrollBarImageColor3 = P.cyan,
 		ScrollBarImageTransparency = 0.35,
 		Visible = false,
@@ -370,18 +373,22 @@ function ui.build()
 
 	-- Ziehen am Kopf
 	do
-		local dragging, startOffset, startInput = false, nil, nil
+		local dragging, startOffset, startInput, activeInput = false, nil, nil, nil
 		header.InputBegan:Connect(function(input)
 			local t = input.UserInputType
+			if dragging then
+				return
+			end
 			if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then
 				local pos = root.Position
 				dragging = true
+				activeInput = input
 				startOffset = Vector2.new(pos.X.Offset, pos.Y.Offset)
 				startInput = input.Position
 			end
 		end)
 		UserInputService.InputChanged:Connect(function(input)
-			if not dragging then
+			if not dragging or input ~= activeInput then
 				return
 			end
 			local t = input.UserInputType
@@ -392,12 +399,13 @@ function ui.build()
 			end
 		end)
 		UserInputService.InputEnded:Connect(function(input)
-			if not dragging then
+			if not dragging or input ~= activeInput then
 				return
 			end
 			local t = input.UserInputType
 			if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then
 				dragging = false
+				activeInput = nil
 			end
 		end)
 	end
