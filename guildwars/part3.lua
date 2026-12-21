@@ -1,5 +1,5 @@
 -- ============================================================================
---  ASTRO HUB · v8.2 · Teil 3/7 · Fenster, Design-Deko, Tabs, Hinweise
+--  ASTRO HUB · v8.3 · Teil 3/7 · Fenster, Design-Deko, Tabs, Hinweise
 -- ============================================================================
 
 local WIN_W, WIN_H = 720, 486
